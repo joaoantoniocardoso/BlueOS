@@ -1,7 +1,7 @@
 import asyncio
 import time
 import traceback
-from typing import Any, Dict, List
+from typing import Any, Dict, FrozenSet, List, Set
 
 import aiohttp
 from loguru import logger
@@ -10,7 +10,7 @@ from config import DEFAULT_EXTENSIONS
 from extension.exceptions import IncompatibleExtension
 from extension.extension import Extension
 from extension.models import ExtensionSource
-from harbor import ContainerManager
+from harbor import ContainerManager, DockerCtx
 from jobs import JobsManager
 from jobs.models import Job, JobMethod
 from manifest import ManifestManager
@@ -25,6 +25,10 @@ from settings import ExtensionSettings
 
 
 class Kraken:
+    legacy_adopted = False
+    # Legacy container names that could not be renamed yet. They are retried and protected from the cleaner.
+    unadopted: FrozenSet[str] = frozenset()
+
     def __init__(self) -> None:
         self.is_running = True
         self.manifest = ManifestManager.instance()
@@ -45,6 +49,26 @@ class Kraken:
             and unique_entry not in Extension.locked_entries
             and extension.container_name() not in Extension.locked_entries
         ) and (unique_entry not in Extension.start_attempts or (now - last_attempt > required_delay))
+
+    async def adopt_legacy_containers(self) -> None:
+        """Containers made before names became unique are renamed in place, so they are neither duplicated nor killed.
+
+        Every extension is tried. A failed rename is logged, remembered in `unadopted` and retried on the next call.
+        """
+        extensions: List[ExtensionSettings] = Extension._fetch_settings()
+        failed: Set[str] = set()
+        async with DockerCtx() as client:
+            for extension in extensions:
+                if extension.container_name() in Extension.locked_entries:
+                    continue
+                try:
+                    await ContainerManager.adopt_legacy_container(
+                        client, extension.legacy_container_name(), extension.container_name(), extension.fullname()
+                    )
+                except Exception as e:
+                    logger.error(f"Unable to adopt legacy container of {extension.container_name()}: {e}")
+                    failed.add(extension.legacy_container_name())
+        self.unadopted = frozenset(failed)
 
     async def init_dead_extensions(self) -> None:
         # This can fail if docker daemon is not running
@@ -219,6 +243,9 @@ class Kraken:
         await Extension.cleanup_temporary_extensions()
 
     async def kill_dangling_containers(self) -> None:
+        # A legacy-named container looks dangling until adoption has worked
+        if not self.legacy_adopted:
+            return
         # This can fail if docker daemon is not running
         try:
             containers = await ContainerManager.get_running_containers(include_stopped=True)
@@ -237,6 +264,7 @@ class Kraken:
             # In case some extension is being removed the container name will be in locked entries
             if (
                 container_name not in Extension.locked_entries
+                and container_name not in self.unadopted
                 and container_name.startswith("extension-")
                 and container_name not in [ext.container_name() for ext in extensions]
             ):
@@ -248,6 +276,14 @@ class Kraken:
 
     async def start_starter_task(self) -> None:
         while self.is_running:
+            if not self.legacy_adopted or self.unadopted:
+                try:
+                    await self.adopt_legacy_containers()
+                    self.legacy_adopted = True
+                except Exception as e:
+                    logger.warning(f"Legacy container adoption failed, will retry: {e}")
+                    await asyncio.sleep(5)
+                    continue
             await self.init_dead_extensions()
 
             await asyncio.sleep(5)
