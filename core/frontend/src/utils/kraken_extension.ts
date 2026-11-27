@@ -40,8 +40,35 @@ export function validateImageName(input: string): (true | string) {
   return true
 }
 
-export function parsePermissions(label: string | null | undefined): any {
-  return JSON.parse(label || '{}')
+export function isPermissionsObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// The backend only accepts a JSON object. An absent label means no permissions; any other bad value throws.
+export function parsePermissions(label: string | null | undefined): Record<string, unknown> {
+  if (!label) {
+    return {}
+  }
+  let reason = 'it is not a JSON object'
+  try {
+    const parsed = JSON.parse(label)
+    if (isPermissionsObject(parsed)) {
+      return parsed
+    }
+  } catch (error) {
+    reason = String(error)
+  }
+  console.warn('Ignoring invalid permissions label', label, reason)
+  throw new Error(`Invalid permissions: ${reason}`)
+}
+
+export function permissionsBody(label: string | null | undefined): string {
+  return JSON.stringify(parsePermissions(label))
+}
+
+export function userPermissionsBody(label: string | null | undefined): string {
+  const parsed = parsePermissions(label)
+  return Object.keys(parsed).length > 0 ? JSON.stringify(parsed) : ''
 }
 
 export function extensionUrl(...segments: string[]): string {

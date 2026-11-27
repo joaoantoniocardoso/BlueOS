@@ -61,6 +61,15 @@
             @paste="handleTagPaste"
           />
 
+          <v-alert
+            v-if="permissions_error"
+            type="error"
+            dense
+            text
+          >
+            {{ permissions_error }}
+          </v-alert>
+
           <json-editor
             v-model="new_permissions"
             style="width:100%; min-height:400px"
@@ -106,7 +115,9 @@ import JsonEditor from '@/components/common/JsonEditor.vue'
 import { copyToClipboard } from '@/cosmos'
 import { InstalledExtensionData } from '@/types/kraken'
 import { VForm } from '@/types/vuetify'
-import { parsePermissions, validateIdentifier, validateImageName } from '@/utils/kraken_extension'
+import {
+  isPermissionsObject, parsePermissions, validateIdentifier, validateImageName,
+} from '@/utils/kraken_extension'
 
 export default Vue.extend({
   name: 'ExtensionCreationModal',
@@ -138,7 +149,8 @@ export default Vue.extend({
         permissions: '{}',
         editing: false,
       } as InstalledExtensionData & { editing: boolean },
-      new_permissions: parsePermissions(this.extension?.permissions),
+      new_permissions: {},
+      permissions_error: '',
       copySuccess: false,
     }
   },
@@ -156,7 +168,7 @@ export default Vue.extend({
       return this.new_permissions !== this.extension?.permissions
     },
     valid_permissions() {
-      return this.new_permissions
+      return isPermissionsObject(this.new_permissions)
     },
   },
   watch: {
@@ -186,13 +198,22 @@ export default Vue.extend({
     this.populatePermissions()
   },
   methods: {
+    safeParsePermissions(label: string | null | undefined): Record<string, unknown> {
+      try {
+        return parsePermissions(label)
+      } catch (error) {
+        this.permissions_error = error instanceof Error ? error.message : String(error)
+        return {}
+      }
+    },
     populatePermissions() {
-      const user_permissions = parsePermissions(this.extension?.user_permissions)
+      this.permissions_error = ''
+      const user_permissions = this.safeParsePermissions(this.extension?.user_permissions)
       if (Object.keys(user_permissions).length > 0) {
         this.new_permissions = user_permissions
         return
       }
-      this.new_permissions = parsePermissions(this.extension?.permissions)
+      this.new_permissions = this.safeParsePermissions(this.extension?.permissions)
     },
     closeDialog() {
       this.new_extension = {
@@ -207,7 +228,8 @@ export default Vue.extend({
     },
     resetToDefaultPermissions() {
       if (this.new_extension) {
-        this.new_permissions = parsePermissions(this.extension?.permissions)
+        this.permissions_error = ''
+        this.new_permissions = this.safeParsePermissions(this.extension?.permissions)
       }
     },
     validate_identifier: validateIdentifier,
@@ -243,7 +265,7 @@ export default Vue.extend({
       return true
     },
     async saveExtension(): Promise<void> {
-      if (this.new_permissions) {
+      if (isPermissionsObject(this.new_permissions)) {
         this.new_extension.user_permissions = JSON.stringify(this.new_permissions)
       }
       this.new_extension.name = this.new_extension.name.trim()
