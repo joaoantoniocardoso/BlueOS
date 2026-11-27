@@ -1,5 +1,5 @@
 import contextlib
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from blueos.cable_guy import CableGuy
 from blueos.helper import Helper
@@ -66,3 +66,7 @@ class BlueOS:
 
         wait_until(stopped, 60, interval=0.5, errors=(AssertionError,), description="BlueOS stopping")
         self.wait_ready()
+
+    def containers(self) -> list[dict[str, Any]]:
+        containers: list[dict[str, Any]] = request("GET", f"{self.base_url}/kraken/v1.0/list_containers")
+        return containers
