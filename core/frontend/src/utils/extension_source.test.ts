@@ -55,3 +55,12 @@ test('withChosenSource keeps the edited permissions and swaps only the repo', ()
   expect(withChosenSource(edited, other)).toEqual({ ...edited, docker: 'evil/ext' })
   expect(withChosenSource(edited, undefined)).toEqual(edited)
 })
+
+test('with the installed repo as a conflict, the default row carries the winner id and is a switch', () => {
+  const winner = { ...entry, manifest: 'm1', manifest_name: 'First' }
+  const rows = entryCandidates(winner)
+  expect(rows[0]).toMatchObject({ manifest: 'm1', manifest_name: 'First', docker: 'org/ext' })
+  expect(isInstalledCandidate(rows[1], 'evil/ext')).toBe(true)
+  expect(isSourceSwitch(rows[0], 'evil/ext')).toBe(true)
+  expect(formatCandidate(rows[0]).source).toBe('First')
+})
