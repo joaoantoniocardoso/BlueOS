@@ -210,7 +210,7 @@ async def upload_tar_file(file: UploadFile = File(...)) -> dict[str, Any]:
         logger.info(f"Image loaded: {image_name}")
 
         # Inspect image to extract metadata
-        metadata = await Extension.inspect_image_labels(image_name)
+        metadata, label_warnings = await Extension.inspect_image_labels(image_name)
 
         # Create temporary extension
         temp_extension = await Extension.create_temporary_extension(image_name, metadata)
@@ -220,6 +220,7 @@ async def upload_tar_file(file: UploadFile = File(...)) -> dict[str, Any]:
             "temp_tag": temp_extension.tag,
             "metadata": metadata,
             "image_name": image_name,
+            "warnings": label_warnings,
         }
     except Exception as error:
         logger.error(f"Failed to process tar file: {error}")

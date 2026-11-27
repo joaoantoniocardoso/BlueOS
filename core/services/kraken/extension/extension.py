@@ -595,10 +595,10 @@ class Extension:
             raise ExtensionPullFailed("Failed to load image from tar file")
 
     @staticmethod
-    async def inspect_image_labels(image_name: str) -> Dict[str, Any]:
+    async def inspect_image_labels(image_name: str) -> Tuple[Dict[str, Any], List[str]]:
         """
         Inspect a Docker image and extract metadata from LABELs.
-        Returns a dictionary with extracted metadata.
+        Returns the extracted metadata and one warning per label that was dropped.
         """
         async with DockerCtx() as client:
             try:
@@ -606,16 +606,17 @@ class Extension:
                 config = cast(Dict[str, Any], image_info.get("Config", {}) or {})
                 labels = cast(Dict[str, Any], config.get("Labels", {}) or {})
 
-                metadata = Extension._metadata_from_labels(labels)
+                warnings: List[str] = []
+                metadata = Extension._metadata_from_labels(labels, warnings)
                 metadata.update(Extension._docker_metadata(image_info))
                 Extension._ensure_extension_name(metadata)
 
-                return metadata
+                return metadata, warnings
             except Exception as error:
                 raise ExtensionPullFailed(f"Failed to inspect image {image_name}") from error
 
     @staticmethod
-    def _metadata_from_labels(labels: Dict[str, Any]) -> Dict[str, Any]:
+    def _metadata_from_labels(labels: Dict[str, Any], warnings: List[str]) -> Dict[str, Any]:
         """Extract metadata fields stored inside Docker LABELS."""
         metadata: Dict[str, Any] = {}
         for key in ("version", "type", "readme", "requirements"):
@@ -626,15 +627,15 @@ class Extension:
         if permissions is not None:
             metadata["permissions"] = permissions
 
-        authors = Extension._load_optional_json_label(labels, "authors", [])
+        authors = Extension._load_optional_json_label(labels, "authors", [], warnings)
         if authors is not None:
             metadata["authors"] = authors
 
-        company = Extension._load_optional_json_label(labels, "company", {})
+        company = Extension._load_optional_json_label(labels, "company", {}, warnings)
         if company is not None:
             metadata["company"] = company
 
-        links = Extension._load_optional_json_label(labels, "links", {})
+        links = Extension._load_optional_json_label(labels, "links", {}, warnings)
         if links is not None:
             metadata["links"] = links
 
@@ -653,7 +654,7 @@ class Extension:
 
     @staticmethod
     def _load_optional_json_label(
-        labels: Mapping[str, Any], key: str, fallback: Dict[str, Any] | List[Any]
+        labels: Mapping[str, Any], key: str, fallback: Dict[str, Any] | List[Any], warnings: List[str]
     ) -> Optional[Dict[str, Any] | List[Any]]:
         """Attempt to parse a LABEL json payload when the key is present."""
         if key not in labels:
@@ -662,8 +663,12 @@ class Extension:
             parsed = json.loads(labels[key])
             if isinstance(parsed, (dict, list)):
                 return cast(Dict[str, Any] | List[Any], parsed)
+            warnings.append(f"Ignoring label {key}: expected a JSON object or list, got {type(parsed).__name__}")
+            logger.warning(warnings[-1])
             return fallback
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, TypeError) as error:
+            warnings.append(f"Ignoring label {key}: not valid JSON: {error}")
+            logger.warning(warnings[-1])
             return fallback
 
     @staticmethod
