@@ -1179,9 +1179,10 @@ export default Vue.extend({
         this.upload_metadata = null
         this.fetchInstalledExtensions()
       } catch (error) {
-        this.applyInstallFromFileError(String(error))
+        const { message } = resolveFinalizeResult(error) as { message: string }
+        this.applyInstallFromFileError(message)
         this.alerter = true
-        this.alerter_error = String(error)
+        this.alerter_error = message
         notifier.pushBackError('EXTENSION_FINALIZE_FAIL', error)
       } finally {
         this.show_pull_output = false
