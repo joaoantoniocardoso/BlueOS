@@ -1136,6 +1136,9 @@ export default Vue.extend({
           notifier.pushBackError('EXTENSIONS_INSTALL_FAIL', error)
           this.show_pull_output = false
         },
+        (warning) => {
+          notifier.pushWarning('EXTENSIONS_INSTALL_WARNING', warning, true)
+        },
       )
     },
     async finalizeUploadedExtension(extension: InstalledExtensionData): Promise<void> {
