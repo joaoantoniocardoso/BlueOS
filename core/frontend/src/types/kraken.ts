@@ -112,6 +112,7 @@ export interface ExtensionUploadResponse {
     temp_tag: string
     metadata: ExtensionUploadMetadata
     image_name: string
+    warnings?: string[]
 }
 
 export interface ProgressEvent {
