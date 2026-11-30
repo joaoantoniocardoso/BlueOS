@@ -33,10 +33,12 @@ def inspect_of(
     labels: Optional[Dict[str, str]] = None,
     running: bool = True,
     created: str = "2026-01-01T00:00:00Z",
+    legacy_name: bool = False,
     **config: Any,
 ) -> Dict[str, Any]:
     docker, tag = split_image_name(image) or ("", "")
-    name = ExtensionSettings(docker=docker, tag=tag).container_name()
+    entry = ExtensionSettings(docker=docker, tag=tag)
+    name = entry.legacy_container_name() if legacy_name else entry.container_name()
     return {
         "Name": f"/{name}",
         "Created": created,
@@ -353,3 +355,40 @@ async def test_cleaner_removes_stopped_dangling_containers(kraken: Kraken) -> No
         Extension._settings.extensions = [kept]
         await kraken.kill_dangling_containers()
     assert [call.args for call in remove.await_args_list] == [("extension-gone10", False)]
+
+
+def test_recovery_accepts_the_container_name_format_of_older_kraken() -> None:
+    recovered = recovered_extension_from_inspect(inspect_of("foo/bar:1.0", legacy_name=True))
+    assert recovered and (recovered["docker"], recovered["tag"]) == ("foo/bar", "1.0")
+
+
+async def test_lost_settings_with_a_legacy_named_container_recover_it_and_the_cleaner_keeps_it(kraken: Kraken) -> None:
+    legacy = inspect_of("foo/bar:1.0", legacy_name=True)
+    current = inspect_of("a/b:1")
+    with (
+        mock.patch.object(
+            ContainerManager, "inspect_extension_containers", mock.AsyncMock(return_value=[legacy, current])
+        ),
+        mock.patch.object(kraken.manifest, "fetch_consolidated", mock.AsyncMock(side_effect=OSError("offline"))),
+    ):
+        await kraken.recover_lost_extensions()
+    assert {(ext.docker, ext.tag) for ext in stored_extensions()} == {("foo/bar", "1.0"), ("a/b", "1")}
+
+    containers = [SimpleNamespace(name=legacy["Name"]), SimpleNamespace(name=current["Name"])]
+
+    async def adopt(_client: Any, legacy_name: str, name: str, _image: str) -> bool:
+        for container in containers:
+            if container.name == f"/{legacy_name}":
+                container.name = f"/{name}"
+        return True
+
+    remove = mock.AsyncMock()
+    with (
+        mock.patch("kraken.DockerCtx"),
+        mock.patch.object(ContainerManager, "adopt_legacy_container", adopt),
+        mock.patch.object(ContainerManager, "get_running_containers", mock.AsyncMock(return_value=containers)),
+        mock.patch.object(Extension, "remove", remove),
+    ):
+        await kraken.adopt_legacy_containers()
+        await kraken.kill_dangling_containers()
+    remove.assert_not_awaited()
