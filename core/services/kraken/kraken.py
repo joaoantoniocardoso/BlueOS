@@ -1,9 +1,10 @@
 import asyncio
 import time
 import traceback
-from typing import Any, Dict, FrozenSet, List, Set
+from typing import Any, Dict, FrozenSet, List, Optional, Set
 
 import aiohttp
+from commonwealth.settings.exceptions import SettingsNotSaved
 from loguru import logger
 
 from config import DEFAULT_EXTENSIONS
@@ -134,17 +135,28 @@ class Kraken:
             return {}
         return {entry.docker: entry for entry in entries}
 
-    async def recover_lost_extensions(self) -> None:
+    @staticmethod
+    def _save_or_report() -> Optional[str]:
+        """Returns why the settings were not saved. The list stays in memory, so Kraken runs on it until a restart."""
+        try:
+            Extension._manager.save()
+        except SettingsNotSaved as error:
+            logger.error(f"The recovered extensions are kept in memory only, they were not saved: {error}")
+            return str(error)
+        return None
+
+    async def recover_lost_extensions(self) -> Optional[str]:
+        """Returns why the recovered list was not saved, if it was not. Raising would stop the service at start."""
         if Extension._fetch_settings():
-            return
+            return None
 
         try:
             inspects = await ContainerManager.inspect_extension_containers()
         except Exception as error:
             logger.error(f"Unable to inspect extension containers for settings recovery: {error}")
-            return
+            return None
         if not inspects:
-            return
+            return None
 
         catalog = await self._fetch_catalog()
         pairs = []
@@ -158,14 +170,14 @@ class Kraken:
             logger.warning(
                 "Kraken settings have no extensions but extension containers exist and could not be recovered"
             )
-            return
+            return None
 
         logger.warning(
             "Kraken settings were empty while extension containers still exist; recovering "
             + ", ".join(f"{ext.identifier}:{ext.tag}" for ext in recovered)
         )
         Extension._settings.extensions = recovered
-        Extension._manager.save()
+        not_saved = self._save_or_report()
 
         # A second tag that was still running would otherwise keep running next to the enabled one
         for ext in [ext for ext in recovered if not ext.enabled]:
@@ -173,8 +185,9 @@ class Kraken:
                 await Extension(ExtensionSource.from_settings(ext)).disable()
             except Exception as error:
                 logger.warning(f"Unable to stop recovered extension {ext.identifier}:{ext.tag}: {error}")
+        return not_saved
 
-    async def reconcile_recovered_identifiers(self) -> None:
+    async def reconcile_recovered_identifiers(self) -> Optional[str]:
         """Recovery can only guess identifiers while the catalog is unreachable, so fix them once it is."""
         guessed = [
             ext
@@ -182,7 +195,7 @@ class Kraken:
             if ext.identifier == fallback_identifier(ext.docker) and ext.name == ext.docker.rsplit("/", 1)[-1]
         ]
         if not guessed:
-            return
+            return None
 
         catalog = await self._fetch_catalog()
         changed = False
@@ -199,8 +212,7 @@ class Kraken:
             ext.identifier = entry.identifier
             ext.name = entry.name
             changed = True
-        if changed:
-            Extension._manager.save()
+        return self._save_or_report() if changed else None
 
     async def fetch_default_extension_data(self, url: str) -> Any:
         async with aiohttp.ClientSession() as session:

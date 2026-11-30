@@ -4,7 +4,9 @@ from typing import Any, Dict, List, Optional
 from unittest import mock
 
 import pytest
+from commonwealth.settings.exceptions import SettingsNotSaved
 from commonwealth.settings.managers.pykson_manager import PyksonManager
+from loguru import logger
 
 from extension.extension import (  # type: ignore[attr-defined]
     TEMP_EXTENSION_TAG_PREFIX,
@@ -17,6 +19,7 @@ from kraken import Kraken
 from recovery import LABEL_IDENTIFIER, LABEL_NAME, LABEL_PERMISSIONS
 from recovery import TEMP_EXTENSION_TAG_PREFIX as RECOVERY_TEMP_PREFIX
 from recovery import (
+    fallback_identifier,
     keep_one_enabled_per_identifier,
     permissions_from_inspect,
     recovered_extension_from_inspect,
@@ -396,3 +399,45 @@ async def test_lost_settings_with_a_legacy_named_container_recover_it_and_the_cl
         await kraken.adopt_legacy_containers()
         await kraken.kill_dangling_containers()
     remove.assert_not_awaited()
+
+
+@pytest.fixture(name="logged")
+def fixture_logged() -> Any:
+    messages: List[str] = []
+    handler_id = logger.add(lambda message: messages.append(f"{message.record['level'].name} {message}"))
+    yield messages
+    logger.remove(handler_id)
+
+
+async def test_recovery_keeps_the_list_in_memory_when_the_settings_file_cannot_be_saved(
+    kraken: Kraken, logged: List[str]
+) -> None:
+    containers = [inspect_of("foo/bar:1.0", {LABEL_IDENTIFIER: "foo.bar"})]
+    with (
+        mock.patch.object(Extension._manager, "save", side_effect=SettingsNotSaved("settings-2.json is unreadable")),
+        mock.patch.object(ContainerManager, "inspect_extension_containers", mock.AsyncMock(return_value=containers)),
+        mock.patch.object(kraken.manifest, "fetch_consolidated", mock.AsyncMock(return_value=[])),
+    ):
+        not_saved = await kraken.recover_lost_extensions()
+
+    assert [ext.identifier for ext in Extension._fetch_settings()] == ["foo.bar"]
+    assert not_saved is not None and "settings-2.json is unreadable" in not_saved
+    assert any(m.startswith("ERROR") and "memory only" in m and "unreadable" in m for m in logged)
+
+
+async def test_reconciliation_keeps_the_new_names_in_memory_when_the_settings_file_cannot_be_saved(
+    kraken: Kraken, logged: List[str]
+) -> None:
+    Extension._settings.extensions = [
+        ExtensionSettings(identifier=fallback_identifier("foo/bar"), name="bar", docker="foo/bar", tag="1")
+    ]
+    catalog = [SimpleNamespace(identifier="real.bar", name="Bar", docker="foo/bar")]
+    with (
+        mock.patch.object(Extension._manager, "save", side_effect=SettingsNotSaved("settings-2.json is unreadable")),
+        mock.patch.object(kraken.manifest, "fetch_consolidated", mock.AsyncMock(return_value=catalog)),
+    ):
+        not_saved = await kraken.reconcile_recovered_identifiers()
+
+    assert [ext.identifier for ext in Extension._fetch_settings()] == ["real.bar"]
+    assert not_saved is not None and "unreadable" in not_saved
+    assert any(m.startswith("ERROR") and "memory only" in m for m in logged)
