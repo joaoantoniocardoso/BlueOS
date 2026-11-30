@@ -323,6 +323,7 @@ export default Vue.extend({
       if (!pasted) return
 
       event.preventDefault()
+      this.permissions_error = pasted.error ?? ''
       if (pasted.permissions !== undefined) {
         this.new_permissions = pasted.permissions
       }

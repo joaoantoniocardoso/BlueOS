@@ -114,3 +114,15 @@ test('applyPastedConfig ignores text that is not an extension config', () => {
   }
   expect(extension).toEqual(installed())
 })
+
+test('applyPastedConfig reports bad permissions and changes nothing', () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  const extension = installed()
+  const text = JSON.stringify({
+    identifier: 'other.ext', name: 'Other', docker: 'other/img', tag: '2.0', permissions: 'not json',
+  })
+  const result = applyPastedConfig(extension, text, false)
+  expect(result).toEqual({ error: expect.stringContaining('Invalid permissions') })
+  expect(extension).toEqual(installed())
+  warn.mockRestore()
+})
