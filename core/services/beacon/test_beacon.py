@@ -362,3 +362,22 @@ def test_get_ip_prefers_nginx_headers() -> None:
     assert beacon.get_ip(Request({**scope, "headers": headers})) == IpInfo(
         client_ip="10.0.0.5", interface_ip="10.0.0.2"
     )
+
+
+def test_unreadable_settings_file_does_not_stop_the_start(settings_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings_dir.mkdir()
+    settings_file = settings_dir / "settings-4.json"
+    settings_file.write_text(json.dumps({"VERSION": 4}), encoding="utf-8")
+    real_open = open
+
+    def fail_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(file).endswith("settings-4.json"):
+            raise OSError(5, "Input/output error")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", fail_open)
+    manager = beacon.Beacon()
+    monkeypatch.undo()
+
+    assert manager.get_hostname() == "blueos"
+    assert json.loads(settings_file.read_text(encoding="utf-8")) == {"VERSION": 4}

@@ -8,6 +8,7 @@ import socket
 from typing import Any, Dict, List, Optional
 
 import psutil
+from commonwealth.settings.exceptions import SettingsNotSaved
 from commonwealth.settings.manager import Manager
 from commonwealth.utils.apis import PrettyJSONResponse, use_local_docs_assets
 from commonwealth.utils.logs import init_logger
@@ -104,8 +105,12 @@ class Beacon:
         default_settings_file = current_folder / "default-settings.json"
         logger.debug("loading settings from ", default_settings_file)
         self.manager = Manager(SERVICE_NAME, SettingsV4, load=False)
-        self.manager.settings = self.manager.load_from_file(SettingsV4, default_settings_file)
-        self.manager.save()
+        try:
+            self.manager.settings = self.manager.load_from_file(SettingsV4, default_settings_file)
+            self.manager.save()
+        except SettingsNotSaved as error:
+            # The defaults stay in memory, so the stored file is not overwritten. Later changes raise the same error
+            logger.warning(f"Running with the default settings: {error}")
 
     def load_service_types(self) -> Dict[str, ServiceTypes]:
         """
