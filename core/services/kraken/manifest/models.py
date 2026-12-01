@@ -145,3 +145,8 @@ class Manifest(ManifestSource):
     factory: bool
     data: Optional[List[RepositoryEntry]] = None
     error: Optional[str] = None
+
+
+class ManifestDownload(BaseModel):
+    url: str
+    received_bytes: int

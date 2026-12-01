@@ -28,6 +28,7 @@ from manifest.models import (
     ExtensionVersion,
     Manifest,
     ManifestData,
+    ManifestDownload,
     ManifestSource,
     RepositoryEntry,
     UpdateManifestSource,
@@ -58,6 +59,13 @@ def describe_error(error: Exception) -> str:
     return str(error) or type(error).__name__
 
 
+@dataclass
+class Download:
+    task: "asyncio.Task[List[RepositoryEntry]]"
+    # Set when the body starts to arrive. Its total_bytes grows live and counts the decompressed bytes.
+    stream: Optional[aiohttp.StreamReader] = None
+
+
 class ManifestManager:
     """
     Class responsible for fetching and managing extension manifests.
@@ -66,7 +74,7 @@ class ManifestManager:
     _instance: Optional["ManifestManager"] = None
     _manager: Manager = Manager(SERVICE_NAME, SettingsV2)
     _settings = _manager.settings
-    _downloads: Dict[str, "asyncio.Task[List[RepositoryEntry]]"] = {}
+    _downloads: Dict[str, Download] = {}
     # Last load failure per source identifier, so listings without data can report it with no download
     _source_errors: Dict[str, str] = {}
     _memory: Dict[str, CatalogEntry] = {}
@@ -244,14 +252,20 @@ class ManifestManager:
 
         # Concurrent callers share one download task per URL. The refresh of a copy we already hold runs in the
         # background, so only the callers without any copy wait for the network.
-        task = self._downloads.get(url)
-        if task is None:
+        download = self._downloads.get(url)
+        if download is None:
             task = asyncio.create_task(self._refresh_manifest_data(url, entry))
-            self._downloads[url] = task
+            download = self._downloads[url] = Download(task)
             task.add_done_callback(lambda _: self._downloads.pop(url, None))
         if entry is not None:
             return entry.data
-        return await asyncio.shield(task)
+        return await asyncio.shield(download.task)
+
+    def downloads(self) -> List[ManifestDownload]:
+        return [
+            ManifestDownload(url=url, received_bytes=download.stream.total_bytes if download.stream else 0)
+            for url, download in self._downloads.items()
+        ]
 
     async def _refresh_manifest_data(
         self, url: str, stale: Optional[CatalogEntry], validate: bool = False
@@ -309,6 +323,8 @@ class ManifestManager:
                                 f"Failed to fetch manifest data from {url} with status {resp.status}"
                             )
 
+                        if download := self._downloads.get(url):
+                            download.stream = resp.content
                         await resp.read()  # a stalled body times out here, outside the parse try
                         try:
                             payload = await resp.json(content_type=None)

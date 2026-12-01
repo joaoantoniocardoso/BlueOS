@@ -17,6 +17,7 @@ from manifest.exceptions import (
 )
 from manifest.models import (
     Manifest,
+    ManifestDownload,
     ManifestSource,
     RepositoryEntry,
     UpdateManifestSource,
@@ -99,6 +100,16 @@ async def fetch_consolidated_readme(extension_identifier: str, tag: str) -> str:
     if not version:
         raise ExtensionEntryNotFound(f"Version {tag} of extension {extension_identifier} not found")
     return version.readme or ""
+
+
+@manifest_router_v2.get("/downloads", status_code=status.HTTP_200_OK)
+@manifest_to_http_exception
+async def fetch_downloads() -> list[ManifestDownload]:
+    """
+    List the catalog downloads running now, with the bytes received so far (0 before the body starts). A client that
+    waits for a slow catalog can use it to see that the download goes on and when it ends.
+    """
+    return manifest_manager.downloads()
 
 
 @manifest_router_v2.get("/tags/{manifest_identifier}/{extension_identifier}/", status_code=status.HTTP_200_OK)

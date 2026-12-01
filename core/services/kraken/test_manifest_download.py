@@ -38,6 +38,7 @@ for module_name, module in _saved.items():
 pytestmark = pytest.mark.asyncio
 
 CATALOG: List[Dict[str, Any]] = []
+CHUNK = 1000
 
 
 def entry(identifier: str) -> Dict[str, Any]:
@@ -77,6 +78,16 @@ class CatalogServer:
             await response.prepare(_request)
             await response.write(b"[")
             await asyncio.sleep(3600)
+        if self.mode == "progress_body":
+            response = web.StreamResponse(headers={"Content-Type": "application/json"})
+            await response.prepare(_request)
+            await response.write(b"[" + b" " * CHUNK)
+            await self.release.wait()
+            self.release.clear()
+            await response.write(b" " * CHUNK)
+            await self.release.wait()
+            await response.write(b"]")
+            return response
         if self.mode == "slow_body":
             response = web.StreamResponse(headers={"Content-Type": "application/json"})
             await response.prepare(_request)
@@ -238,7 +249,52 @@ async def warm_disk_copy(server: Any, manager: ManifestManager, source: bool = T
 
 
 async def wait_for_refresh(manager: ManifestManager) -> None:
-    await asyncio.wait_for(asyncio.gather(*manager._downloads.values(), return_exceptions=True), timeout=5)
+    await asyncio.wait_for(
+        asyncio.gather(*[download.task for download in manager._downloads.values()], return_exceptions=True), timeout=5
+    )
+
+
+async def received_bytes(manager: ManifestManager, url: str, at_least: int) -> int:
+    async def wait() -> int:
+        while True:
+            for download in manager.downloads():
+                if download.url == url and download.received_bytes >= at_least:
+                    return download.received_bytes
+            await asyncio.sleep(0.01)
+
+    return await asyncio.wait_for(wait(), timeout=5)
+
+
+async def test_downloads_list_shows_url_and_bytes_while_the_body_arrives(server: Any, manager: ManifestManager) -> None:
+    server.mode = "progress_body"
+    add_row(server.url)
+    assert manager.downloads() == []
+
+    caller = asyncio.create_task(manager._fetch_manifest_data(server.url))
+    first = await received_bytes(manager, server.url, CHUNK)
+    server.release.set()
+    second = await received_bytes(manager, server.url, first + CHUNK)
+    server.release.set()
+    await asyncio.wait_for(caller, timeout=5)
+
+    assert second >= 2 * CHUNK
+    assert manager.downloads() == []
+
+
+@pytest.mark.parametrize(("mode", "received"), [("silent", 0), ("stall_body", 1)])
+async def test_downloads_list_shows_a_download_from_its_start_and_drops_it_after_a_failure(
+    server: Any, manager: ManifestManager, mode: str, received: int
+) -> None:
+    server.mode = mode
+    add_row(server.url)
+    caller = asyncio.create_task(manager._fetch_manifest_data(server.url))
+    await asyncio.sleep(0.1)
+    assert server.requests == 1
+    assert [(item.url, item.received_bytes) for item in manager.downloads()] == [(server.url, received)]
+
+    with pytest.raises(ManifestBackendOffline):
+        await asyncio.wait_for(caller, timeout=5)
+    assert manager.downloads() == []
 
 
 async def test_disk_copy_answers_cold_call_while_server_is_slow(server: Any, manager: ManifestManager) -> None:
