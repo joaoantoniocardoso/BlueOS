@@ -33,15 +33,6 @@ members = [
 ]
 
 [[package]]
-name = "aiocache"
-version = "0.12.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/38/46/5c76e8f6dc3a550c93785c0daaff8140e3515e0ac089d47ef9c9f0ad0288/aiocache-0.12.2.tar.gz", hash = "sha256:b41c9a145b050a5dcbae1599f847db6dd445193b1f3bd172d8e0fe0cb9e96684", size = 131851, upload-time = "2023-08-06T20:31:22.478Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/ce/d7dccae884f2840d0df9ea4103a3f50d87ac6c9399d2f6f0a2f1208ac063/aiocache-0.12.2-py2.py3-none-any.whl", hash = "sha256:9b6fa30634ab0bfc3ecc44928a91ff07c6ea16d27d55469636b296ebc6eb5918", size = 28055, upload-time = "2023-08-06T20:31:21.205Z" },
-]
-
-[[package]]
 name = "aiodocker"
 version = "0.21.0"
 source = { registry = "https://pypi.org/simple" }
@@ -803,7 +794,6 @@ name = "kraken"
 version = "0.1.0"
 source = { virtual = "services/kraken" }
 dependencies = [
-    { name = "aiocache" },
     { name = "aiodocker" },
     { name = "anyio" },
     { name = "appdirs" },
@@ -820,7 +810,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiocache", specifier = "==0.12.2" },
     { name = "aiodocker", specifier = "==0.21.0" },
     { name = "anyio", specifier = "==3.7.1" },
     { name = "appdirs", specifier = "==1.4.4" },
