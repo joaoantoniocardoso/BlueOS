@@ -3,11 +3,14 @@ import {
   ExtensionUploadResponse,
   InstalledExtensionData,
   Manifest,
+  ManifestDownload,
   ManifestSource,
   RunningContainer,
   UploadProgressEvent,
 } from '@/types/kraken'
 import back_axios from '@/utils/api'
+
+import retryWhileDownloading, { RetryOptions } from './retryWhileDownloading'
 
 const KRAKEN_BASE_URL = '/kraken'
 const KRAKEN_API_V2_URL = `${KRAKEN_BASE_URL}/v2.0`
@@ -61,17 +64,44 @@ export async function fetchManifestSource(identifier: string, data = true): Prom
 }
 
 /**
- * Fetch all manifests from kraken in a single merged representation, repeated entries will be excluded, only the one
- * present in the manifest wth higher priority will be kept, uses API v2
- * @returns {Promise<ExtensionData[]>}
+ * Reads how many bytes kraken downloaded so far from all catalog hosts, uses API v2
+ * @param {AbortSignal} signal Cancels the request
+ * @returns {Promise<number | undefined>} The sum, or undefined when kraken lists no download
  */
-export async function fetchConsolidatedManifests(): Promise<ExtensionData[]> {
+export async function fetchManifestDownloadedBytes(signal?: AbortSignal): Promise<number | undefined> {
   const response = await back_axios({
     method: 'get',
-    url: `${KRAKEN_API_V2_URL}/manifest/consolidated`,
-    params: { readme: false },
-    timeout: 25000,
+    url: `${KRAKEN_API_V2_URL}/manifest/downloads`,
+    timeout: 10000,
+    signal,
   })
+  const downloads = response.data as ManifestDownload[]
+  return downloads.length === 0 ? undefined : downloads.reduce((sum, download) => sum + download.received_bytes, 0)
+}
+
+/**
+ * Fetch all manifests from kraken in a single merged representation, repeated entries will be excluded, only the one
+ * present in the manifest wth higher priority will be kept, uses API v2. A catalog that kraken downloads for the
+ * first time can take longer than the timeout, so after a timeout the call waits while kraken lists a download,
+ * and is sent once more when the download ends.
+ * @param {(bytes: number) => void} options.onProgress Called with the bytes kraken downloaded so far
+ * @param {AbortSignal} options.signal Stops the call and the wait
+ * @returns {Promise<ExtensionData[]>}
+ */
+export async function fetchConsolidatedManifests(
+  options: RetryOptions = {},
+): Promise<ExtensionData[]> {
+  const response = await retryWhileDownloading(
+    () => back_axios({
+      method: 'get',
+      url: `${KRAKEN_API_V2_URL}/manifest/consolidated`,
+      params: { readme: false },
+      timeout: 25000,
+      signal: options.signal,
+    }),
+    () => fetchManifestDownloadedBytes(options.signal),
+    options,
+  )
 
   return (response.data as ExtensionData[]).map((extension: ExtensionData) => ({
     ...extension,

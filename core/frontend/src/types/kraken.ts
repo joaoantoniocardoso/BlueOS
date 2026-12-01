@@ -95,6 +95,11 @@ export interface Manifest extends ManifestSource {
   data?: [ExtensionData]
 }
 
+export interface ManifestDownload {
+  url: string
+  received_bytes: number
+}
+
 export interface UploadProgressEvent {
     loaded: number
     total?: number
