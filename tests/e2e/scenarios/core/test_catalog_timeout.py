@@ -1,10 +1,10 @@
-import base64
 import time
 import urllib.request
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from blueos.core import BlueOS
+from blueos.core import BlueOS, count_lines_in_core, server_in_core
 from blueos.http import request
 from targets.target import Target
 
@@ -30,19 +30,14 @@ while True:
 
 
 @pytest.fixture(name="api", scope="module")
-def api_fixture(target: Target, blueos: BlueOS) -> str:
-    encoded = base64.b64encode(SILENT_SERVER.encode()).decode()
-    target.shell(
-        "sudo docker exec blueos-core mkdir -p /tmp/e2e-silent && "
-        f"echo {encoded} | base64 -d | sudo docker exec -i blueos-core sh -c 'cat > /tmp/e2e-silent/server.py'"
-    )
-    target.shell(
-        "sudo docker exec -d blueos-core sh -c 'cd /tmp/e2e-silent && exec /usr/blueos/venv/bin/python server.py'"
-    )
-    api = f"{blueos.base_url}/kraken/v2.0/manifest"
-    source = {"name": "e2e-silent", "url": f"http://127.0.0.1:{SILENT_PORT}/manifest.json", "enabled": True}
-    request("POST", f"{api}/?validate_url=false", source)
-    return api
+def api_fixture(target: Target, blueos: BlueOS) -> Iterator[str]:
+    with server_in_core(target, "silent", SILENT_SERVER, SILENT_PORT):
+        api = f"{blueos.base_url}/kraken/v2.0/manifest"
+        source = {"name": "e2e-silent", "url": f"http://127.0.0.1:{SILENT_PORT}/manifest.json", "enabled": True}
+        identifier: str = request("POST", f"{api}/?validate_url=false", source)["identifier"]
+        yield api
+
+        request("DELETE", f"{api}/{identifier}")
 
 
 def consolidated(api: str) -> float:
@@ -53,10 +48,11 @@ def consolidated(api: str) -> float:
 
 
 def test_silent_catalog_host_is_cut_off_and_downloaded_once(api: str, target: Target) -> None:
+    # The readiness check of server_in_core connects once
+    before = count_lines_in_core(target, "/tmp/e2e-silent/connections")
     with ThreadPoolExecutor(CALLS) as pool:
         elapsed = list(pool.map(lambda _: consolidated(api), range(CALLS)))
 
-    log = target.shell("sudo docker exec blueos-core cat /tmp/e2e-silent/connections")
-    connections = len(log.split())
+    downloads = count_lines_in_core(target, "/tmp/e2e-silent/connections") - before
     assert max(elapsed) < ANSWER_LIMIT, f"calls took {elapsed} s"
-    assert connections == 1, f"{connections} downloads for {CALLS} calls"
+    assert downloads == 1, f"{downloads} downloads for {CALLS} calls"
