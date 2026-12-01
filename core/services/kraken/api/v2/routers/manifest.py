@@ -111,8 +111,9 @@ async def fetch_consolidated_readme(extension_identifier: str, tag: str) -> str:
 @manifest_to_http_exception
 async def fetch_downloads() -> list[ManifestDownload]:
     """
-    List the catalog downloads running now, with the bytes received so far (0 before the body starts). A client that
-    waits for a slow catalog can use it to see that the download goes on and when it ends.
+    List the catalog downloads running now that a call waits for, with the bytes received so far (0 before the body
+    starts). A refresh in the background of a catalog copy is not listed. A client that waits for a slow catalog can
+    use it to see that the download goes on and when it ends.
     """
     return manifest_manager.downloads()
 

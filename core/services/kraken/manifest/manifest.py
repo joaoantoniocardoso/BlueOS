@@ -62,6 +62,8 @@ def describe_error(error: Exception) -> str:
 @dataclass
 class Download:
     task: "asyncio.Task[List[RepositoryEntry]]"
+    # The task answers with its copy when the download fails, so it cannot prove that the host answers
+    stale: bool
     # Set when the body starts to arrive. Its total_bytes grows live and counts the decompressed bytes.
     stream: Optional[aiohttp.StreamReader] = None
 
@@ -252,19 +254,26 @@ class ManifestManager:
 
         # Concurrent callers share one download task per URL. The refresh of a copy we already hold runs in the
         # background, so only the callers without any copy wait for the network.
-        download = self._downloads.get(url)
-        if download is None:
-            task = asyncio.create_task(self._refresh_manifest_data(url, entry))
-            download = self._downloads[url] = Download(task)
-            task.add_done_callback(lambda _: self._downloads.pop(url, None))
+        download = self._start_download(url, entry)
         if entry is not None:
             return entry.data
         return await asyncio.shield(download.task)
 
+    def _start_download(self, url: str, copy: Optional[CatalogEntry], validate: bool = False) -> Download:
+        """Returns the download of the URL that runs now, or starts one"""
+        download = self._downloads.get(url)
+        if download is None:
+            task = asyncio.create_task(self._refresh_manifest_data(url, copy, validate))
+            download = self._downloads[url] = Download(task, stale=copy is not None and not validate)
+            task.add_done_callback(lambda _: self._downloads.pop(url, None))
+        return download
+
     def downloads(self) -> List[ManifestDownload]:
+        # A refresh in the background of a copy blocks nobody, so a client that waits for a catalog must not wait for it
         return [
             ManifestDownload(url=url, received_bytes=download.stream.total_bytes if download.stream else 0)
             for url, download in self._downloads.items()
+            if not download.stale
         ]
 
     async def _refresh_manifest_data(
@@ -359,7 +368,12 @@ class ManifestManager:
                 if validate:
                     # With a copy, the check is a conditional request: a 304 proves the host answers at no cost.
                     copy = self._memory.get(settings.url) or await self._load_disk_copy(settings.url)
-                    manifest.data = await self._refresh_manifest_data(settings.url, copy, validate=True)
+                    # A refresh that falls back to its copy proves nothing, so wait for it and then check again.
+                    # Any other download of the URL answers for the host, so the check joins it.
+                    while (running := self._downloads.get(settings.url)) and running.stale:
+                        await asyncio.wait([running.task])
+                    download = self._start_download(settings.url, self._memory.get(settings.url, copy), validate=True)
+                    manifest.data = await asyncio.shield(download.task)
                 else:
                     manifest.data = await self._fetch_manifest_data(settings.url)
             except Exception as error:

@@ -297,6 +297,47 @@ async def test_downloads_list_shows_a_download_from_its_start_and_drops_it_after
     assert manager.downloads() == []
 
 
+async def body_started(manager: ManifestManager, url: str) -> None:
+    async def wait() -> None:
+        while manager._downloads.get(url) is None or manager._downloads[url].stream is None:
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(wait(), timeout=5)
+
+
+async def finish_progress_body(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    await asyncio.sleep(0.2)
+    server.release.set()
+    await wait_for_refresh(manager)
+
+
+async def test_downloads_list_leaves_out_the_background_refresh_of_a_copy(
+    server: Any, manager: ManifestManager
+) -> None:
+    await warm_disk_copy(server, manager)
+    server.mode = "progress_body"
+    await manager._fetch_manifest_data(server.url)
+    await body_started(manager, server.url)
+
+    assert manager.downloads() == []
+    await finish_progress_body(server, manager)
+
+
+async def test_downloads_list_shows_the_validation_of_a_url_that_has_a_copy(
+    server: Any, manager: ManifestManager
+) -> None:
+    await warm_disk_copy(server, manager)
+    server.mode = "progress_body"
+    source = ManifestSource(name="validated", url=server.url, enabled=True)
+    validation = asyncio.create_task(manager.add_source(source, validate_url=True))
+    await body_started(manager, server.url)
+
+    assert [item.url for item in manager.downloads()] == [server.url]
+    await finish_progress_body(server, manager)
+    await asyncio.wait_for(validation, timeout=5)
+
+
 async def test_disk_copy_answers_cold_call_while_server_is_slow(server: Any, manager: ManifestManager) -> None:
     await warm_disk_copy(server, manager)
     server.etag = 'W/"v2"'
@@ -433,6 +474,55 @@ async def test_validation_needs_a_live_host_even_with_a_copy(server: Any, manage
 
     with pytest.raises(ManifestBackendOffline):
         await asyncio.wait_for(manager.add_source(source, validate_url=True), timeout=5)
+
+
+@pytest.mark.parametrize("page_call", [False, True])
+async def test_validations_and_the_page_share_one_download_of_one_url(
+    server: Any, manager: ManifestManager, page_call: bool
+) -> None:
+    if not page_call:
+        await warm_disk_copy(server, manager, source=False)
+    row = add_row(server.url) if page_call else None
+    calls = [manager.add_source(ManifestSource(name=f"new{i}", url=server.url, enabled=True), True) for i in range(2)]
+    if row:
+        calls.append(manager._fetch_manifest_data(server.url))  # type: ignore[arg-type]
+    tasks = [asyncio.create_task(call) for call in calls]
+    await asyncio.sleep(0.2)
+    server.release.set()
+    await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+    assert server.requests == 1
+
+
+async def test_validation_fails_when_the_running_refresh_fell_back_to_the_copy(
+    server: Any, manager: ManifestManager
+) -> None:
+    await warm_disk_copy(server, manager)
+    server.mode = "silent"
+    assert [item.identifier for item in await manager._fetch_manifest_data(server.url)] == ["old"]
+    assert manager._downloads  # the refresh runs and will fall back to the copy
+    source = ManifestSource(name="copy-only", url=server.url, enabled=True)
+
+    with pytest.raises(ManifestBackendOffline):
+        await asyncio.wait_for(manager.add_source(source, validate_url=True), timeout=5)
+
+
+async def test_validation_after_a_stale_refresh_sends_the_etag_that_refresh_stored(
+    server: Any, manager: ManifestManager
+) -> None:
+    await warm_disk_copy(server, manager)
+    await manager._load_disk_copy(server.url)
+    ManifestManager._memory[server.url].expires = 0.0  # type: ignore[attr-defined]
+    server.etag = 'W/"v2"'
+    server.catalog = [entry("new")]
+    page = asyncio.create_task(manager._fetch_manifest_data(server.url))
+    await asyncio.sleep(0.05)
+    source = ManifestSource(name="new-source", url=server.url, enabled=True)
+    add = asyncio.create_task(manager.add_source(source, validate_url=True))
+    await asyncio.sleep(0.2)
+    server.release.set()
+    await asyncio.wait_for(asyncio.gather(page, add), timeout=5)
+
+    assert server.if_none_match == ['W/"v1"', 'W/"v2"']
 
 
 async def test_shared_url_copy_goes_with_the_last_source_that_uses_it(server: Any, manager: ManifestManager) -> None:
