@@ -1,11 +1,17 @@
 import asyncio
+import hashlib
+import json
+import os
+import time
 import uuid
+from dataclasses import dataclass
+from datetime import timedelta
 from functools import wraps
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
 
 import aiohttp
 import semver
-from aiocache import cached
 from commonwealth.settings.manager import Manager
 from loguru import logger
 
@@ -29,6 +35,22 @@ from manifest.models import (
 from settings import ManifestSettings, SettingsV2
 
 MANIFEST_DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=30)
+MANIFEST_CACHE_TTL = 3600
+# After a failed refresh the stale copy is served this long before the next try. The startup loop asks every 5 s and
+# a try can take 30 s to time out, so one try a minute keeps the link free. A link that comes back shows new data fast.
+MANIFEST_RETRY_DELAY = 60
+
+
+@dataclass
+class CatalogEntry:
+    data: List[RepositoryEntry]
+    etag: Optional[str]
+    # time.monotonic() deadline. An entry past it is still served, while a refresh runs in the background.
+    expires: float
+    # time.time() of the last check that worked, to tell the user how old the copy is
+    checked: float
+    # Hash of the body, so an unchanged body is not written to the disk again
+    digest: Optional[str]
 
 
 def describe_error(error: Exception) -> str:
@@ -47,6 +69,12 @@ class ManifestManager:
     _downloads: Dict[str, "asyncio.Task[List[RepositoryEntry]]"] = {}
     # Last load failure per source identifier, so listings without data can report it with no download
     _source_errors: Dict[str, str] = {}
+    _memory: Dict[str, CatalogEntry] = {}
+    _loads: Dict[str, "asyncio.Task[Optional[CatalogEntry]]"] = {}
+    # Why the last background refresh of a URL failed, while we answer from an old copy
+    _refresh_errors: Dict[str, str] = {}
+    # Counts the removals of a URL, so a refresh that was running during one can tell
+    _generations: Dict[str, int] = {}
 
     def __init__(self) -> None:
         raise RuntimeError("This class should not be instantiated, use ManifestManager.instance() instead")
@@ -92,25 +120,190 @@ class ManifestManager:
         if cls._instance is None:
             cls._instance = cls.__new__(cls)
             cls._set_default_manifests()
+            cls._remove_unused_catalog_files()
 
         return cls._instance
 
-    @cached(ttl=3600, namespace="manifest")
+    @classmethod
+    def _catalog_path(cls, url: str) -> Path:
+        return Path(cls._manager.config_folder) / f"catalog-{hashlib.sha256(url.encode()).hexdigest()[:16]}.json"
+
+    @classmethod
+    def _read_disk_copy(cls, url: str) -> Optional[CatalogEntry]:
+        path = cls._catalog_path(url)
+        if not path.exists():
+            return None
+        try:
+            text = path.read_text()
+            stored = json.loads(text)
+            data = ManifestData.parse_obj(stored["data"]).__root__
+            return CatalogEntry(data, stored["etag"], 0.0, path.stat().st_mtime, cls._digest(text))
+        except Exception as e:
+            logger.warning(f"Ignoring unreadable catalog copy {path} of {url}, downloading it again: {e!r}")
+            return None
+
+    @staticmethod
+    def _digest(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    @classmethod
+    def _write_disk_copy(cls, url: str, text: str) -> Optional[str]:
+        """Returns why the copy could not be stored, or None"""
+        path = cls._catalog_path(url)
+        # A name of its own per write, so two writers never share a file. The startup sweep removes leftovers.
+        temp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            with temp.open("w") as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, path)
+        except Exception as e:
+            logger.warning(f"Unable to store catalog copy {path} of {url}: {e!r}")
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError as unlink_error:  # a read-only disk refuses even this, and must not hide the error above
+                logger.warning(f"Unable to remove temporary catalog file {temp}: {unlink_error!r}")
+            return f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
+        return None
+
+    @classmethod
+    def _touch_disk_copy(cls, url: str) -> Optional[str]:
+        """Marks the copy as checked now, so its age after a restart counts from the last good check.
+        Returns why it could not, or None"""
+        path = cls._catalog_path(url)
+        try:
+            os.utime(path)
+        except OSError as e:
+            logger.warning(f"Unable to mark catalog copy {path} as checked, its age text will be older: {e!r}")
+            return f"The catalog copy could not be marked as checked, so its age after a restart will be older: {e}"
+        return None
+
+    @classmethod
+    def _save_disk_copy(
+        cls, url: str, etag: Optional[str], payload: Any, stale: Optional[CatalogEntry]
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Serializes and hashes the body, then writes it, or only touches the copy when the hash is the same.
+        Returns the hash (None when a disk step failed) and why it failed, or None"""
+        text = json.dumps({"etag": etag, "data": payload})
+        digest = cls._digest(text)
+        if stale is not None and digest == stale.digest:
+            error = cls._touch_disk_copy(url)
+            return (None if error else digest), error
+        error = cls._write_disk_copy(url, text)
+        return (None if error else digest), error
+
+    @classmethod
+    def _remove_unused_catalog_files(cls) -> None:
+        used = {cls._catalog_path(source.url).name for source in cls._settings.manifests}
+        for path in Path(cls._manager.config_folder).glob("catalog-*"):
+            if path.name in used:
+                continue
+            reason = "leftover temporary file" if path.suffix == ".tmp" else "no source uses its URL"
+            logger.info(f"Removing catalog file {path}: {reason}")
+            try:
+                path.unlink()
+            except OSError as e:
+                logger.warning(f"Unable to remove catalog file {path}: {e!r}")
+
+    @classmethod
+    def _forget_unused_catalog(cls, url: str) -> None:
+        if any(source.url == url for source in cls._settings.manifests):
+            return
+        cls._generations[url] = cls._generations.get(url, 0) + 1
+        cls._memory.pop(url, None)
+        cls._refresh_errors.pop(url, None)
+        cls._catalog_path(url).unlink(missing_ok=True)
+
+    def _is_wanted(self, url: str, generation: int, adding: bool = False) -> bool:
+        """A catalog may be stored only while a source uses its URL (a source that is being added is not in the
+        settings yet) and the URL was not forgotten since `generation`. Call it with no await before the store."""
+        return self._generations.get(url, 0) == generation and (
+            adding or any(source.url == url for source in self._settings.manifests)
+        )
+
+    async def _load_disk_copy(self, url: str) -> Optional[CatalogEntry]:
+        generation = self._generations.get(url, 0)
+        entry = await asyncio.to_thread(self._read_disk_copy, url)
+        if entry is not None and self._is_wanted(url, generation):
+            self._memory[url] = entry
+        return entry
+
     async def _fetch_manifest_data(self, url: str) -> List[RepositoryEntry]:
-        # aiocache's @cached has no lock, so concurrent cache misses share one download here.
+        entry = self._memory.get(url)
+        if entry is None:
+            # Callers that arrive together share one read, because each read parses the whole catalog.
+            load = self._loads.get(url)
+            if load is None:
+                load = asyncio.create_task(self._load_disk_copy(url))
+                self._loads[url] = load
+                load.add_done_callback(lambda _: self._loads.pop(url, None))
+            entry = await asyncio.shield(load)
+        if entry is not None and entry.expires > time.monotonic():
+            return entry.data
+
+        # Concurrent callers share one download task per URL. The refresh of a copy we already hold runs in the
+        # background, so only the callers without any copy wait for the network.
         task = self._downloads.get(url)
         if task is None:
-            task = asyncio.create_task(self._download_manifest_data(url))
+            task = asyncio.create_task(self._refresh_manifest_data(url, entry))
             self._downloads[url] = task
             task.add_done_callback(lambda _: self._downloads.pop(url, None))
+        if entry is not None:
+            return entry.data
         return await asyncio.shield(task)
 
-    async def _download_manifest_data(self, url: str) -> List[RepositoryEntry]:
+    async def _refresh_manifest_data(
+        self, url: str, stale: Optional[CatalogEntry], validate: bool = False
+    ) -> List[RepositoryEntry]:
+        generation = self._generations.get(url, 0)
+        try:
+            downloaded = await self._download_manifest_data(url, stale.etag if stale else None)
+        except Exception as e:
+            if stale is None or validate:
+                raise
+            logger.warning(f"Unable to refresh catalog {url}, keeping the copy we have: {e}")
+            stale.expires = time.monotonic() + MANIFEST_RETRY_DELAY
+            if self._is_wanted(url, generation):
+                age = timedelta(seconds=max(0, int(time.time() - stale.checked)))
+                self._refresh_errors[url] = f"Refresh failed, showing the copy from the last good check {age} ago: {e}"
+            return stale.data
+
+        # All disk work comes first. After the last await, the check and the stores below run with no await between.
+        if downloaded is None:
+            assert stale is not None
+            data, etag, digest = stale.data, stale.etag, stale.digest
+            disk_error = await asyncio.to_thread(self._touch_disk_copy, url)
+            if disk_error:
+                etag, digest = None, None  # the copy is not on the disk, so the next refresh downloads and writes it
+        else:
+            data, etag, payload = downloaded
+            digest, disk_error = await asyncio.to_thread(self._save_disk_copy, url, etag, payload, stale)
+            if digest is None:
+                etag = None  # the write failed, so the next refresh downloads again and retries it
+        if not self._is_wanted(url, generation, validate):
+            # The source was removed or changed while we worked. If no source uses the URL now, the copy goes.
+            self._forget_unused_catalog(url)
+            return data
+        if disk_error:
+            self._refresh_errors[url] = disk_error
+        else:
+            self._refresh_errors.pop(url, None)
+        self._memory[url] = CatalogEntry(data, etag, time.monotonic() + MANIFEST_CACHE_TTL, time.time(), digest)
+        return data
+
+    async def _download_manifest_data(
+        self, url: str, etag: Optional[str]
+    ) -> Optional[Tuple[List[RepositoryEntry], Optional[str], Any]]:
         try:
             async with aiohttp.ClientSession(timeout=MANIFEST_DOWNLOAD_TIMEOUT) as session:
                 headers = {"Accept": "application/json"}
+                if etag:
+                    headers["If-None-Match"] = etag
                 try:
                     async with session.get(url, headers=headers) as resp:
+                        if resp.status == 304 and etag:
+                            return None
                         if resp.status != 200:
                             raise ManifestDataFetchFailed(
                                 f"Failed to fetch manifest data from {url} with status {resp.status}"
@@ -118,7 +311,8 @@ class ManifestManager:
 
                         await resp.read()  # a stalled body times out here, outside the parse try
                         try:
-                            return ManifestData.parse_obj(await resp.json(content_type=None)).__root__
+                            payload = await resp.json(content_type=None)
+                            return ManifestData.parse_obj(payload).__root__, resp.headers.get("ETag"), payload
                         except Exception as e:
                             raise ManifestDataParseFailed(f"Failed to parse manifest data from {url}") from e
                 except aiohttp.InvalidURL as e:
@@ -131,7 +325,9 @@ class ManifestManager:
         except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as e:
             raise ManifestBackendOffline("Unable to fetch manifest, backend is offline") from e
 
-    async def _fetch_manifest(self, settings: ManifestSettings, fetch_data: bool = True) -> Manifest:
+    async def _fetch_manifest(
+        self, settings: ManifestSettings, fetch_data: bool = True, validate: bool = False
+    ) -> Manifest:
         manifest = Manifest(
             identifier=settings.identifier,
             name=settings.name,
@@ -139,17 +335,22 @@ class ManifestManager:
             priority=settings.priority,
             enabled=settings.enabled,
             factory=settings.factory,
-            error=self._source_errors.get(settings.identifier),
+            error=self._source_errors.get(settings.identifier) or self._refresh_errors.get(settings.url),
         )
 
         if fetch_data:
             try:
-                manifest.data = await self._fetch_manifest_data(settings.url)
+                if validate:
+                    # With a copy, the check is a conditional request: a 304 proves the host answers at no cost.
+                    copy = self._memory.get(settings.url) or await self._load_disk_copy(settings.url)
+                    manifest.data = await self._refresh_manifest_data(settings.url, copy, validate=True)
+                else:
+                    manifest.data = await self._fetch_manifest_data(settings.url)
             except Exception as error:
                 self._source_errors[settings.identifier] = describe_error(error)
                 raise
             self._source_errors.pop(settings.identifier, None)
-            manifest.error = None
+            manifest.error = self._refresh_errors.get(settings.url)
 
         return manifest
 
@@ -225,7 +426,7 @@ class ManifestManager:
             name=source.name,
         )
 
-        new_manifest = await self._fetch_manifest(new_manifest_settings, validate_url)
+        new_manifest = await self._fetch_manifest(new_manifest_settings, validate_url, validate=True)
 
         self._settings.manifests.append(new_manifest_settings)
         self._manager.save()
@@ -238,20 +439,24 @@ class ManifestManager:
         self._source_errors.pop(identifier, None)
         self._settings.manifests.remove(manifest)
         self._manager.save()
+        self._forget_unused_catalog(manifest.url)
 
     @not_on_default_manifest
     async def update_source(self, identifier: str, source: UpdateManifestSource, validate_url: bool) -> None:
         manifest = self._get_settings_by_identifier(identifier)
         self._source_errors.pop(identifier, None)
+        old_url = manifest.url
 
         manifest.name = source.name if source.name is not None else manifest.name
         manifest.url = source.url if source.url is not None else manifest.url
         manifest.enabled = source.enabled if source.enabled is not None else manifest.enabled
 
         if validate_url:
-            await self._fetch_manifest(manifest)
+            await self._fetch_manifest(manifest, validate=True)
 
         self._manager.save()
+        if manifest.url != old_url:
+            self._forget_unused_catalog(old_url)
 
     def _set_enabled(self, identifier: str, enabled: bool) -> None:
         manifest = self._get_settings_by_identifier(identifier)
