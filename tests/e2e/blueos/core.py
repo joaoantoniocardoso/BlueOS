@@ -108,6 +108,12 @@ def count_lines_in_core(target: Target, path: str) -> int:
     return len(target.shell(f"sudo docker exec blueos-core cat {path}").splitlines())
 
 
+def count_matching_lines_in_core(target: Target, path_glob: str, text: str) -> int:
+    """Counts the lines of the files that match `path_glob` inside blueos-core which contain `text`"""
+    output = target.shell(f"sudo docker exec blueos-core sh -c 'cat {path_glob} | grep -c \"{text}\" || true'")
+    return int(output.strip())
+
+
 def restart_kraken(target: Target, blueos: BlueOS) -> None:
     # SIGTERM ends kraken cleanly, and run-service restarts a service only when it fails
     target.shell("sudo docker exec blueos-core pkill -9 -f 'python.*services/kraken/main.py'")
