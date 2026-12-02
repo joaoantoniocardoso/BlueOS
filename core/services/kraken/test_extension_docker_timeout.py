@@ -52,7 +52,7 @@ class FakeContainer:
         self.fake, self.name, self.image = fake, name, image
 
     def __getitem__(self, key: str) -> Any:
-        return {"Image": self.image}[key]
+        return {"Image": self.image, "Names": [f"/{self.name}"]}[key]
 
     async def show(self, **_: Any) -> Dict[str, Any]:
         return {"Config": {"Image": self.image}}
