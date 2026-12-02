@@ -324,7 +324,8 @@ async def test_routes_without_conflict_keep_working(world: World) -> None:
 async def test_consolidated_routes_expose_conflicts(world: World) -> None:
     two_repos(world)
 
-    for route in (v2_manifest.fetch_consolidated, v1_index.fetch_manifest):
+    request = mock.Mock(is_disconnected=mock.AsyncMock(return_value=False))
+    for route in (lambda: v2_manifest.fetch_consolidated(request), v1_index.fetch_manifest):
         body = await route()
         assert len(body) == 1
         assert [c.manifest for c in body[0].conflicts] == ["m2"]
@@ -334,7 +335,8 @@ async def test_consolidated_routes_expose_conflicts(world: World) -> None:
 async def test_consolidated_without_readme_keeps_the_conflict_fields(world: World) -> None:
     two_repos(world)
 
-    body = await v2_manifest.fetch_consolidated(readme=False)
+    request = mock.Mock(is_disconnected=mock.AsyncMock(return_value=False))
+    body = await v2_manifest.fetch_consolidated(request, readme=False)
 
     assert [c.manifest for c in body[0].conflicts] == ["m2"]
     assert (body[0].manifest, body[0].manifest_name) == ("m1", "Source m1")

@@ -104,6 +104,7 @@ class FakeDownload:
         self.online = online
         self.status = 200
         self.headers: Dict[str, str] = {}
+        self.content = mock.Mock()
 
     async def __aenter__(self) -> "FakeDownload":
         if not self.online:
@@ -196,7 +197,8 @@ async def test_catalog_routes_answer_502_when_every_source_fails(api_version: st
         )
 
     with pytest.raises(HTTPException) as error:
-        await getattr(router, route)()
+        args = (mock.Mock(is_disconnected=mock.AsyncMock(return_value=False)),) if route == "fetch_consolidated" else ()
+        await getattr(router, route)(*args)
 
     assert error.value.status_code == 502
 
