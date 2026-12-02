@@ -59,12 +59,10 @@ def clock() -> Iterator[None]:
 
 
 async def run_starter(settings: ExtensionSettings, is_running: bool) -> None:
-    container = mock.Mock()
-    container.name = f"/{settings.container_name()}"
     kraken = object.__new__(Kraken)
     kraken.manifest = mock.Mock(fetch_extension_version=mock.AsyncMock(return_value=None))
     with mock.patch.object(
-        ContainerManager, "get_running_containers", return_value=[container] if is_running else []
+        ContainerManager, "get_running_container_names", return_value=[settings.container_name()] if is_running else []
     ), mock.patch.object(Extension, "_fetch_settings", return_value=[settings]), mock.patch.object(
         Extension, "start", mock.AsyncMock()
     ):
@@ -151,12 +149,10 @@ async def crash_loop(
     starts: List[int] = []
     exit_at = [0]
 
-    async def list_running() -> List[mock.Mock]:
+    async def list_running() -> List[str]:
         if docker_down(fake_time["now"] - NOW):
             raise RuntimeError("docker is down")
-        container = mock.Mock()
-        container.name = f"/{settings.container_name()}"
-        return [container] if exit_at[0] > fake_time["now"] else []
+        return [settings.container_name()] if exit_at[0] > fake_time["now"] else []
 
     async def start_or_create(*_args: object) -> mock.Mock:
         if create_fails:
@@ -174,7 +170,7 @@ async def crash_loop(
     client.images.inspect.return_value = {"Id": "sha256:abc"}
     docker_ctx = mock.MagicMock()
     docker_ctx.return_value.__aenter__.return_value = client
-    with mock.patch.object(ContainerManager, "get_running_containers", list_running), mock.patch.object(
+    with mock.patch.object(ContainerManager, "get_running_container_names", list_running), mock.patch.object(
         Extension, "_fetch_settings", return_value=[settings]
     ), mock.patch.object(extension_module, "DockerCtx", docker_ctx), mock.patch.object(
         Extension, "settings", settings
