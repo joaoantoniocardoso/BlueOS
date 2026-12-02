@@ -404,6 +404,7 @@ class NetworkManagerWifi(AbstractWifiManager):
             raise e
         except Exception as e:
             logger.error(f"Error starting create_ap: {e}")
+            raise
         return success
 
     async def _monitor_create_ap_output(self, process: subprocess.Popen[str]) -> None:

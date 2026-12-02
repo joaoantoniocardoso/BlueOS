@@ -8,9 +8,7 @@ _WIFI_DIR = str(Path(__file__).resolve().parent)
 sys.path.insert(0, _WIFI_DIR)
 for _name in ("exceptions", "settings", "typedefs"):
     _mod = sys.modules.get(_name)
-    if _mod is not None and not str(getattr(_mod, "__file__", "")).startswith(
-        _WIFI_DIR
-    ):
+    if _mod is not None and not str(getattr(_mod, "__file__", "")).startswith(_WIFI_DIR):
         del sys.modules[_name]
 
 sys.modules["settings"] = MagicMock()
@@ -32,8 +30,12 @@ for name in _STUBBED:
 
 import pytest
 from loguru import logger
+
 from typedefs import WifiCredentials, WifiStatus
-from wifi_handlers.networkmanager.networkmanager import NetworkManagerWifi
+from wifi_handlers.networkmanager.networkmanager import (
+    CreateAPException,
+    NetworkManagerWifi,
+)
 
 for name, previous in _previous.items():
     if previous is None:
@@ -74,6 +76,42 @@ def logged_messages() -> Any:
     logger.remove(sink)
 
 
+async def test_enable_hotspot_raises_when_saving_the_setting_fails(logged: List[str]) -> None:
+    manager = _manager()
+    error = OSError("disk full")
+    manager._settings_manager.save.side_effect = error
+
+    with patch(f"{MODULE}.subprocess.Popen", return_value=_create_ap_printing("Done")):
+        with pytest.raises(OSError) as raised:
+            await manager.enable_hotspot()
+
+    assert raised.value is error
+    assert any("disk full" in message for message in logged)
+    for task in manager._tasks:
+        task.cancel()
+
+
+async def test_enable_hotspot_raises_when_create_ap_cannot_start(logged: List[str]) -> None:
+    manager = _manager()
+
+    with patch(f"{MODULE}.subprocess.Popen", side_effect=FileNotFoundError("create_ap")):
+        with pytest.raises(FileNotFoundError):
+            await manager.enable_hotspot()
+
+    assert any("create_ap" in message for message in logged)
+    manager._settings_manager.save.assert_not_called()
+
+
+async def test_enable_hotspot_raises_when_create_ap_reports_an_error() -> None:
+    manager = _manager()
+
+    with patch(f"{MODULE}.subprocess.Popen", return_value=_create_ap_printing("ERROR: no channel")):
+        with pytest.raises(CreateAPException, match="no channel"):
+            await manager.enable_hotspot()
+
+    manager._settings_manager.save.assert_not_called()
+
+
 async def test_enable_hotspot_returns_true_and_saves_when_create_ap_is_done() -> None:
     manager = _manager()
 
@@ -86,9 +124,7 @@ async def test_enable_hotspot_returns_true_and_saves_when_create_ap_is_done() ->
         task.cancel()
 
 
-async def test_hotspot_watchdog_keeps_running_when_a_start_fails(
-    logged: List[str],
-) -> None:
+async def test_hotspot_watchdog_keeps_running_when_a_start_fails(logged: List[str]) -> None:
     manager = _manager()
     manager._settings_manager.settings.hotspot_enabled = True
     manager._settings_manager.settings.smart_hotspot_enabled = True
