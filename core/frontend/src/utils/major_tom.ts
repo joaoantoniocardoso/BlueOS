@@ -45,7 +45,7 @@ export async function installOrUpdateMajorTom(
   const majorTomData = await fetchMajorTomInstallData()
 
   // callers need the native ProgressEvent: the XHR adapter puts it in `.event`, else use the event itself
-  await installExtension(majorTomData, (progressEvent) => progressHandler({
+  await installExtension(majorTomData, 'always', (progressEvent) => progressHandler({
     event: progressEvent.event ?? (progressEvent as unknown as ProgressEvent),
   }))
 }
