@@ -1,7 +1,6 @@
 # isort: skip_file
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest import mock
 

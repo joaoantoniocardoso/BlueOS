@@ -386,7 +386,7 @@ async def test_lost_settings_with_a_legacy_named_container_recover_it_and_the_cl
                 container.name = f"/{name}"
         return True
 
-    async def names(include_stopped: bool = False) -> List[str]:
+    async def names(**_: Any) -> List[str]:
         return [container.name[1:] for container in containers]
 
     remove = mock.AsyncMock()
