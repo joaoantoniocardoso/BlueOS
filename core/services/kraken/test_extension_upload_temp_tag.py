@@ -16,10 +16,10 @@ pytestmark = pytest.mark.asyncio
 async def test_failing_temp_tag_fails_the_upload_and_leaves_no_entry(env):  # type: ignore
     fake = FakeDocker({"loaded:1": "sha256:a"})
     fake.client.images.tag.side_effect = DockerError(500, {"message": "tag boom"})  # type: ignore
-    patch_ctx, patch_running = use_docker(fake)
+    patch_ctx = use_docker(fake)
     activity: Dict[str, Tuple[int, int]] = {}
 
-    with patch_ctx, patch_running, mock.patch.object(Extension, "temp_extension_activity", activity):
+    with patch_ctx, mock.patch.object(Extension, "temp_extension_activity", activity):
         with pytest.raises(ExtensionPullFailed, match="tag boom"):
             await Extension.create_temporary_extension("loaded:1", {"docker": DOCKER})
 
@@ -61,10 +61,10 @@ async def test_cleaner_running_during_the_upload_keeps_the_temp_tag(env):  # typ
         return False
 
     fake.client.images.tag.side_effect = tag_then_yield
-    patch_ctx, patch_running = use_docker(fake)
+    patch_ctx = use_docker(fake)
     activity: Dict[str, Tuple[int, int]] = {}
 
-    with patch_running, mock.patch.object(Extension, "temp_extension_activity", activity):
+    with mock.patch.object(Extension, "temp_extension_activity", activity):
         with patch_ctx as docker_ctx:
             # DockerCtx.__aexit__ awaits client.close(): the event loop can run the cleaner there
             docker_ctx.return_value.__aexit__ = close_then_yield

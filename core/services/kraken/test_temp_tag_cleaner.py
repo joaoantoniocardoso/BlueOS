@@ -74,9 +74,9 @@ async def test_cleaner_keeps_tag_of_an_upload_that_ends_while_it_lists_images() 
 
     fake.client.images.list.side_effect = list_after_the_upload
     fake.client.images.delete.side_effect = delete
-    patch_ctx, patch_running = use_docker(fake)
+    patch_ctx = use_docker(fake)
     settings = mock.Mock(extensions=[])
-    with patch_ctx, patch_running, mock.patch.object(Extension, "_settings", settings), mock.patch.object(
+    with patch_ctx, mock.patch.object(Extension, "_settings", settings), mock.patch.object(
         Extension, "temp_extension_activity", {}
     ):
         _, extension = await asyncio.gather(Extension.cleanup_temporary_extensions(), upload())
