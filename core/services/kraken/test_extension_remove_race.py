@@ -30,6 +30,9 @@ class FakeContainer(dict):  # type: ignore
         super().__init__(info)
         self.engine = engine
 
+    async def show(self, **_: Any) -> Dict[str, Any]:
+        return {"Config": {"Image": self["Image"]}}
+
     async def stop(self, **_: Any) -> None:
         self["State"]["Running"] = False
 
