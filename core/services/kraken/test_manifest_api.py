@@ -73,13 +73,20 @@ def fixture_manager(entries: List[RepositoryEntry]) -> Any:
         yield
 
 
-async def test_consolidated_keeps_readme_by_default() -> None:
-    versions = (await manifest_api.fetch_consolidated())[0].versions
+@pytest.fixture(name="request_stub")
+def fixture_request_stub() -> Any:
+    return mock.Mock(is_disconnected=mock.AsyncMock(return_value=False))
+
+
+async def test_consolidated_keeps_readme_by_default(request_stub: Any) -> None:
+    versions = (await manifest_api.fetch_consolidated(request_stub))[0].versions
     assert versions["1.0.0"].readme == "# Hello"
 
 
-async def test_consolidated_can_omit_readme_without_mutating_cache(entries: List[RepositoryEntry]) -> None:
-    versions = (await manifest_api.fetch_consolidated(readme=False))[0].versions
+async def test_consolidated_can_omit_readme_without_mutating_cache(
+    entries: List[RepositoryEntry], request_stub: Any
+) -> None:
+    versions = (await manifest_api.fetch_consolidated(request_stub, readme=False))[0].versions
     assert all(version.readme is None for version in versions.values())
     assert versions["1.0.0"].docs == "http://docs"
     assert entries[0].versions["1.0.0"].readme == "# Hello"
