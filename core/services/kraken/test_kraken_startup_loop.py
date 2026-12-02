@@ -83,7 +83,13 @@ async def test_cleaner_task_keeps_running_after_a_default_setup_error(warning_lo
     kraken = mock.Mock()
     kraken.is_running = True
     kraken.setup_default_extensions = mock.AsyncMock(side_effect=RuntimeError("jobs broken"))
-    for step in ("kill_invalid_extensions", "kill_dangling_containers", "cleanup_temporary_extensions"):
+    for step in (
+        "recover_lost_extensions",
+        "reconcile_recovered_identifiers",
+        "kill_invalid_extensions",
+        "kill_dangling_containers",
+        "cleanup_temporary_extensions",
+    ):
         setattr(kraken, step, mock.AsyncMock())
 
     async def second_pass_then_stop(_delay: float) -> None:
