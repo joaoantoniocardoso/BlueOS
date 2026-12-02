@@ -162,9 +162,10 @@ test('install and finalize send an object for null permissions', async () => {
     identifier: 'ab.cd', name: 'n', docker: 'd', tag: 't', permissions: null, user_permissions: null,
   } as any
   await withBackend(async (calls) => {
-    await kraken.installExtension(extension, () => undefined)
+    await kraken.installExtension(extension, 'always', () => undefined)
     await kraken.finalizeExtension(extension, 'temp', () => undefined)
     expect(calls).toHaveLength(2)
+    expect(calls[0].data.pull).toBe('always')
     for (const call of calls) {
       expect(call.data.permissions).toBe('{}')
       expect(call.data.user_permissions).toBe('')
@@ -178,7 +179,7 @@ test('install and finalize reject invalid permissions and send nothing', async (
     identifier: 'ab.cd', name: 'n', docker: 'd', tag: 't', permissions: '{bad', user_permissions: null,
   }
   await withBackend(async (calls) => {
-    await expect(kraken.installExtension(extension, () => undefined)).rejects.toThrow('Invalid permissions')
+    await expect(kraken.installExtension(extension, 'always', () => undefined)).rejects.toThrow('Invalid permissions')
     await expect(kraken.finalizeExtension(extension, 'temp', () => undefined)).rejects.toThrow('Invalid permissions')
     expect(calls).toEqual([])
   })
