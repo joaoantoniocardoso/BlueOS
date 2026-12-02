@@ -325,7 +325,7 @@ class NetworkManagerWifi(AbstractWifiManager):
     async def enable_hotspot(self, save_settings: bool = True) -> bool:
         if not await self._create_virtual_interface():
             logger.error("Failed to create virtual interface for AP")
-            return False
+            raise CreateAPException("Failed to create the virtual interface for the AP")
 
         credentials = self.hotspot_credentials()
 
@@ -379,14 +379,14 @@ class NetworkManagerWifi(AbstractWifiManager):
                     # Check timeout
                     if asyncio.get_event_loop().time() - start_time > timeout:
                         logger.error("Timeout waiting for create_ap to start")
-                        return success
+                        raise CreateAPException(f"create_ap did not start in {timeout} s")
 
                     # Give other tasks a chance to run
                     await asyncio.sleep(0.1)
 
             if not success:
                 logger.error("Failed to start create_ap")
-                return success
+                raise CreateAPException("create_ap exited without starting the AP")
 
             logger.info(f"Successfully started create_ap with PID {self._create_ap_process.pid}")
 
