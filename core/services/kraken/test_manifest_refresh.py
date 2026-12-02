@@ -71,6 +71,7 @@ class FakeResponse:
     def __init__(self, status: int, body: Any, hold: Optional[asyncio.Event]) -> None:
         self.status = status
         self.headers: Dict[str, str] = {}
+        self.content = mock.Mock()
         self._body = body
         self._hold = hold
 
@@ -267,6 +268,7 @@ async def test_a_slow_source_does_not_hold_back_the_download_of_another(
     host.holds[first] = slow
     refresher = asyncio.create_task(manager.refresh())
     await asyncio.sleep(0.01)
-    assert host.downloads == [first, second]  # the second download did not wait for the first one
+    # The disk copy read runs in a thread, so the order of the two requests is not fixed
+    assert sorted(host.downloads) == [first, second]  # the second download did not wait for the first one
     slow.set()
     await refresher

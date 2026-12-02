@@ -404,7 +404,7 @@ class ManifestManager:
             running = self._downloads.get(source.url)
             if running is not None:
                 # It began before the refresh, so its store has to land before ours
-                await asyncio.wait({running})
+                await asyncio.wait({running.task})
             await self._fetch_manifest(source, validate=True)
 
     async def refresh(self) -> None:
