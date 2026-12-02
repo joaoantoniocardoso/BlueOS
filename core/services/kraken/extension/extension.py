@@ -16,7 +16,6 @@ from typing import (
     Literal,
     Mapping,
     Optional,
-    Set,
     Tuple,
     cast,
 )
@@ -798,8 +797,6 @@ class Extension:
         """
         extensions: List[ExtensionSettings] = cls._fetch_settings()
         temp_extensions = [ext for ext in extensions if not ext.identifier or ext.identifier == ""]
-        active_temp_refs: Set[str] = {f"{ext.docker}:{ext.tag}" for ext in temp_extensions}
-        installed_refs = {f"{ext.docker}:{ext.tag}" for ext in extensions if ext.identifier}
 
         now = int(time.time())
         for ext in temp_extensions:
@@ -816,15 +813,14 @@ class Extension:
                 extension = Extension(ExtensionSource.from_settings(ext))
                 await extension.uninstall()
                 cls.temp_extension_activity.pop(ext.tag, None)
-                active_temp_refs.discard(f"{ext.docker}:{ext.tag}")
                 logger.info(f"Cleaned up temporary extension {ext.docker}:{ext.tag}")
             except Exception as error:
                 logger.warning(f"Failed to cleanup temporary extension {ext.docker}:{ext.tag}: {error}")
 
-        await cls._cleanup_orphan_temp_tags(active_temp_refs | installed_refs)
+        await cls._cleanup_orphan_temp_tags()
 
     @classmethod
-    async def _cleanup_orphan_temp_tags(cls, active_temp_refs: Set[str]) -> None:
+    async def _cleanup_orphan_temp_tags(cls) -> None:
         """
         Remove docker image tags that follow the temporary naming convention but are no longer tracked in settings.
         """
@@ -846,7 +842,8 @@ class Extension:
                     if not TEMP_EXTENSION_TAG_PATTERN.match(tag):
                         continue
 
-                    if reference in active_temp_refs:
+                    # Read at the delete: an upload saves its entry before it tags, so a listed tag has its entry now.
+                    if reference in {f"{ext.docker}:{ext.tag}" for ext in cls._fetch_settings()}:
                         continue
 
                     try:
