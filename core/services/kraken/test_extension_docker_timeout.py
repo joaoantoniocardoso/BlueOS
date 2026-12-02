@@ -18,7 +18,7 @@ for module_name in _saved:
 from aiodocker.exceptions import DockerError  # noqa: E402
 from commonwealth.utils.streaming import streamer  # noqa: E402
 from extension.extension import Extension  # noqa: E402
-from extension.models import ExtensionSource  # noqa: E402
+from extension.models import ExtensionSource, PullPolicy  # noqa: E402
 from settings import ExtensionSettings  # noqa: E402
 
 for module_name, module in _saved.items():
@@ -245,7 +245,7 @@ async def test_finalize_retag_hangs(env: Any) -> None:
 async def test_install_without_pull_hangs_while_checking_the_local_image() -> None:
     fake = FakeDocker(hang={"image.inspect"})
     with use_docker(fake):
-        result = await run_stream(make_extension("2").install(pull=False))
+        result = await run_stream(make_extension("2").install(pull=PullPolicy.NEVER))
         await release(fake)
     assert result.ended
     assert any("Docker did not answer" in error for error in result.errors)
