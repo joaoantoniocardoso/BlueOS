@@ -16,6 +16,7 @@ _STUBBED = (
     "pyroute2",
     "pyroute2.netlink",
     "pyroute2.netlink.exceptions",
+    "pyroute2.netlink.nl80211",
     "pyroute2.netlink.rtnl",
     "pyroute2.netlink.rtnl.ifaddrmsg",
     "sdbus",
