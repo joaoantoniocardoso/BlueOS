@@ -148,3 +148,13 @@ async def test_a_source_that_times_out_reports_a_non_empty_error(manager: Manife
 
     error = (await manager.fetch(fetch_data=False))[0].error
     assert error and "Timeout" in error
+
+
+async def test_a_rejected_edit_does_not_put_an_error_on_the_working_source(manager: ManifestManager) -> None:
+    set_sources(GOOD_URL)
+
+    with pytest.raises(ManifestBackendOffline):
+        await manager.update_source("source-0", UpdateManifestSource(url=BAD_URL), validate_url=True)
+
+    assert ManifestManager._settings.manifests[0].url == GOOD_URL
+    assert (await manager.fetch(fetch_data=False))[0].error is None

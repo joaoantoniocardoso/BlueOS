@@ -258,7 +258,12 @@ class ManifestManager:
         if validate_url:
             candidate = deepcopy(self._get_settings_by_identifier(identifier))
             candidate.url = source.url if source.url is not None else candidate.url
-            await self._fetch_manifest(candidate)
+            # A new identifier keeps the error of a rejected edit away from the working source
+            candidate.identifier = str(uuid.uuid4())
+            try:
+                await self._fetch_manifest(candidate)
+            finally:
+                self._source_errors.pop(candidate.identifier, None)
 
         # Find the row after the check: it can change or go away during it. Write only the fields the caller sent.
         # No await from here to the save.
