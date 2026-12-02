@@ -623,13 +623,19 @@ class NetworkManagerWifi(AbstractWifiManager):
             logger.info(f"Forgetting network {network}")
             await self._nm_settings.delete_connection_by_uuid(network.nm_uuid)
 
+    async def _enable_hotspot_from_watchdog(self) -> None:
+        try:
+            await self.enable_hotspot()
+        except Exception:
+            logger.exception("Could not start hotspot from the watchdog routine.")
+
     async def hotspot_watchdog(self) -> None:
         """
         This takes care of the smart-hotspot feature. It will enable the hotspot if we stay disconnected for longer than 30 seconds
         """
         if self._settings_manager.settings.hotspot_enabled in [True, None]:
             await asyncio.sleep(5)
-            await self.enable_hotspot()
+            await self._enable_hotspot_from_watchdog()
         while True:
             await asyncio.sleep(30)
             if not self._settings_manager.settings.smart_hotspot_enabled:
@@ -641,4 +647,4 @@ class NetworkManagerWifi(AbstractWifiManager):
 
             if not await self.hotspot_is_running():
                 logger.info("No network connection detected, enabling hotspot")
-                await self.enable_hotspot()
+                await self._enable_hotspot_from_watchdog()
