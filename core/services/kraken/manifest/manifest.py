@@ -4,12 +4,13 @@ import json
 import os
 import time
 import uuid
+from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, cast
+from typing import Any, Callable, DefaultDict, Dict, List, Optional, Sequence, Tuple, cast
 
 import aiohttp
 import semver
@@ -80,6 +81,8 @@ class ManifestManager:
     _refresh_errors: Dict[str, str] = {}
     # Counts the removals of a URL, so a refresh that was running during one can tell
     _generations: Dict[str, int] = {}
+    # One refresh per URL at a time, so the refresh that started last also stores last
+    _refresh_locks: DefaultDict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def __init__(self) -> None:
         raise RuntimeError("This class should not be instantiated, use ManifestManager.instance() instead")
@@ -366,12 +369,18 @@ class ManifestManager:
 
         return manifest
 
+    async def _refresh_source(self, source: ManifestSettings) -> None:
+        async with self._refresh_locks[source.url]:
+            running = self._downloads.get(source.url)
+            if running is not None:
+                # It began before the refresh, so its store has to land before ours
+                await asyncio.wait({running})
+            await self._fetch_manifest(source, validate=True)
+
     async def refresh(self) -> None:
-        """Download every enabled source again, bypassing the cache. A source that fails keeps its cached data."""
+        """Check every enabled source again, ignoring the age of its copy. A source that fails keeps its copy."""
         sources = [source for source in self._get_settings() if source.enabled]
-        results = await asyncio.gather(
-            *[self._fetch_manifest(source, force=True) for source in sources], return_exceptions=True
-        )
+        results = await asyncio.gather(*[self._refresh_source(source) for source in sources], return_exceptions=True)
         first_failure: Optional[BaseException] = None
         for source, result in zip(sources, results):
             if isinstance(result, BaseException):

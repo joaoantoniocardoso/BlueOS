@@ -70,6 +70,7 @@ class FakeHost:
 class FakeResponse:
     def __init__(self, status: int, body: Any, hold: Optional[asyncio.Event]) -> None:
         self.status = status
+        self.headers: Dict[str, str] = {}
         self._body = body
         self._hold = hold
 
@@ -81,13 +82,19 @@ class FakeResponse:
     async def __aexit__(self, *_: Any) -> None:
         return None
 
+    async def read(self) -> bytes:
+        return b""
+
     async def json(self, content_type: Optional[str] = None) -> Any:  # pylint: disable=unused-argument
         return self._body
 
 
 @pytest.fixture(name="host")
-def fixture_host() -> Any:
+def fixture_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     host = FakeHost()
+    monkeypatch.setattr(ManifestManager._manager, "config_folder", tmp_path)
+    for state in ("_memory", "_downloads", "_loads", "_source_errors", "_refresh_errors", "_generations"):
+        monkeypatch.setattr(ManifestManager, state, {}, raising=False)
     with mock.patch("manifest.manifest.aiohttp.ClientSession", host.session):
         yield host
 
@@ -95,7 +102,7 @@ def fixture_host() -> Any:
 def make_manager(
     request: pytest.FixtureRequest, count: int = 1, enabled: bool = True
 ) -> Tuple[ManifestManager, List[str]]:
-    """One manager and its own URLs per test, so the process-wide cache of `@cached` cannot leak between tests."""
+    """One manager and its own URLs per test, so the process-wide locks cannot leak between tests."""
     urls = [f"http://{request.node.name}-{index}.invalid/manifest.json" for index in range(count)]
     sources = [
         ManifestSettings(
@@ -103,9 +110,8 @@ def make_manager(
         )
         for index, url in enumerate(urls)
     ]
-    patcher = mock.patch.object(ManifestManager, "_get_settings", return_value=sources)
-    patcher.start()
-    request.addfinalizer(patcher.stop)
+    request.getfixturevalue("monkeypatch").setattr(ManifestManager._settings, "manifests", [])
+    ManifestManager._settings.manifests.extend(sources)
     return ManifestManager.__new__(ManifestManager), urls
 
 
@@ -193,7 +199,7 @@ async def test_refresh_during_a_download_ends_with_the_catalog_the_refresh_read(
     assert await identifiers(manager) == ["a.new"]
 
 
-async def test_a_read_during_a_refresh_waits_for_it_and_uses_its_catalog(
+async def test_a_read_during_a_refresh_answers_from_the_old_copy_at_once(
     request: pytest.FixtureRequest, host: FakeHost
 ) -> None:
     manager, [url] = make_manager(request)
@@ -205,12 +211,11 @@ async def test_a_read_during_a_refresh_waits_for_it_and_uses_its_catalog(
     host.holds[url] = slow
     refresher = asyncio.create_task(manager.refresh())
     await asyncio.sleep(0.01)
-    reader = asyncio.create_task(manager.fetch_consolidated())
-    await asyncio.sleep(0.01)
+    assert await asyncio.wait_for(identifiers(manager), timeout=1) == ["a.old"]
     slow.set()
     await refresher
 
-    assert [item.identifier for item in await reader] == ["a.new"]
+    assert await identifiers(manager) == ["a.new"]
     assert len(host.downloads) == 2
 
 
