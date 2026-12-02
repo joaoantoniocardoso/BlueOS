@@ -54,6 +54,9 @@ class FakeContainer:
     def __getitem__(self, key: str) -> Any:
         return {"Image": self.image}[key]
 
+    async def show(self, **_: Any) -> Dict[str, Any]:
+        return {"Config": {"Image": self.image}}
+
     async def stop(self, **_: Any) -> None:
         await self.fake.call("container.stop")
 
@@ -210,7 +213,8 @@ async def test_update_image_delete_hangs_while_clearing_old_tags(env: Any) -> No
         result = await run_stream(make_extension("2").install())
         await release(fake)
     assert result.ended
-    assert tags(env) == {"2": True}, "the new tag is installed and the old entries are gone"
+    assert any("could not remove old tags" in error for error in result.errors)
+    assert tags(env) == {"0": False, "2": True}, "the new tag is installed and an entry that cannot be removed stays"
     assert not Extension.locked_entries
 
 
