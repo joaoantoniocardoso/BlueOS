@@ -84,15 +84,15 @@ class FakeEngine:
         }  # fmt: skip
         return name
 
-    async def _list(self, filters: Dict[str, Any], **options: Any) -> List[FakeContainer]:
+    async def _list(self, filters: Optional[Dict[str, Any]] = None, **options: Any) -> List[FakeContainer]:
         await asyncio.sleep(0)
         found = list(self.containers.items())
         if not options.get("all"):
             found = [(name, info) for name, info in found if info["State"]["Running"]]
-        if "name" in filters:
+        if filters and "name" in filters:
             wanted = next(iter(filters["name"]))
             found = [(name, info) for name, info in found if wanted in name]
-        if "status" in filters:
+        if filters and "status" in filters:
             found = [(name, info) for name, info in found if info["State"]["Running"]]
         return [FakeContainer(self, info) for _, info in found]
 
@@ -120,6 +120,7 @@ def fixture_world() -> Any:
     ctx.return_value.__aenter__ = mock.AsyncMock(return_value=engine.client)
     ctx.return_value.__aexit__ = mock.AsyncMock(return_value=False)
     kraken = Kraken.__new__(Kraken)
+    kraken.legacy_adopted = True
     kraken.manifest = mock.Mock(fetch_extension_version=mock.AsyncMock(return_value=None))
     with (
         mock.patch("extension.extension.DockerCtx", ctx),
