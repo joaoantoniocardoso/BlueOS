@@ -119,7 +119,8 @@ async def test_listing_without_data_shows_the_error_of_the_last_failed_fetch(
 
 async def test_a_later_good_fetch_clears_the_error(manager: ManifestManager) -> None:
     set_sources(BAD_URL)
-    await manager.fetch(fetch_data=True)
+    with pytest.raises(ManifestBackendOffline):
+        await manager.fetch(fetch_data=True)
     set_sources(GOOD_URL)
     manager._source_errors["source-0"] = "old"
 
@@ -131,7 +132,8 @@ async def test_a_later_good_fetch_clears_the_error(manager: ManifestManager) -> 
 
 async def test_changing_a_source_forgets_its_error(manager: ManifestManager) -> None:
     set_sources(BAD_URL)
-    await manager.fetch(fetch_data=True)
+    with pytest.raises(ManifestBackendOffline):
+        await manager.fetch(fetch_data=True)
 
     await manager.update_source("source-0", UpdateManifestSource(url=GOOD_URL), validate_url=False)
 
@@ -141,7 +143,8 @@ async def test_changing_a_source_forgets_its_error(manager: ManifestManager) -> 
 async def test_a_source_that_times_out_reports_a_non_empty_error(manager: ManifestManager) -> None:
     set_sources(SLOW_URL)
 
-    await manager.fetch(fetch_data=True)
+    with pytest.raises(asyncio.TimeoutError):
+        await manager.fetch(fetch_data=True)
 
     error = (await manager.fetch(fetch_data=False))[0].error
     assert error and "Timeout" in error
