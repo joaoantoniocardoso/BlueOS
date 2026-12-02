@@ -292,10 +292,7 @@ async def test_install_stream_ends_with_the_cleanup_error_after_the_new_tag_is_i
     world.settings.extensions = [make_settings("1", enabled=False)]
     world.engine.client.images.delete.side_effect = DockerError(500, {"message": "image is in use"})  # type: ignore
 
-    with (
-        mock.patch.object(Extension, "_disable_running_extension", mock.AsyncMock(return_value=None)),
-        mock.patch.object(Extension, "_local_image_id", mock.AsyncMock(return_value="id")),
-    ):
+    with mock.patch.object(Extension, "_local_image_id", mock.AsyncMock(return_value="id")):
         lines = [line async for line in streamer(make_extension("2").install(pull=PullPolicy.NEVER))]
 
     last = json.loads(lines[-1].removesuffix("|\n\n|"))
