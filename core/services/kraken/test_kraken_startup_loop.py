@@ -52,7 +52,7 @@ async def test_incompatible_dead_extension_logs_the_reason(warning_log: List[str
     extension_class._fetch_settings.return_value = [ext]
     extension_class.return_value.start = mock.AsyncMock()
     with (
-        mock.patch("kraken.ContainerManager.get_running_containers", mock.AsyncMock(return_value=[])),
+        mock.patch("kraken.ContainerManager.get_running_container_names", mock.AsyncMock(return_value=[])),
         mock.patch("kraken.Extension", extension_class),
     ):
         await Kraken.init_dead_extensions(kraken)

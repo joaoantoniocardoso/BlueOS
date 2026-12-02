@@ -250,7 +250,7 @@ async def test_dead_extension_still_starts_when_every_source_fails(
     extension_class._fetch_settings.return_value = [settings]
     extension_class.return_value.start = mock.AsyncMock()
     with (
-        mock.patch("kraken.ContainerManager.get_running_containers", mock.AsyncMock(return_value=[])),
+        mock.patch("kraken.ContainerManager.get_running_container_names", mock.AsyncMock(return_value=[])),
         mock.patch("kraken.Extension", extension_class),
     ):
         await Kraken.init_dead_extensions(kraken)
