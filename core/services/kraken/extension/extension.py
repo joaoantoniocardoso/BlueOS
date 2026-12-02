@@ -459,6 +459,8 @@ class Extension:
         ext = self.settings
         ext.enabled = enabled
         self._save_settings(ext)
+        # The user asked for this, so the next check starts the extension instead of waiting out a crash loop delay
+        self.reset_start_attempt(self.unique_entry)
 
     async def enable(self) -> None:
         await self.set_enabled(True)

@@ -120,6 +120,21 @@ async def test_a_dead_container_keeps_the_attempt_count_however_old() -> None:
     assert Extension.start_attempts[KEY][0] == 3
 
 
+@pytest.mark.parametrize("action", ["enable", "disable"])
+async def test_enable_and_disable_clear_the_backoff_so_the_next_check_acts_at_once(action: str) -> None:
+    settings = make_settings()
+    Extension.start_attempts[KEY] = (9, NOW - 1)
+    kraken = object.__new__(Kraken)
+    assert not kraken._extension_start_try_valid(settings)
+    with mock.patch.object(Extension, "settings", settings), mock.patch.object(
+        Extension, "_save_settings"
+    ), mock.patch.object(Extension, "remove", mock.AsyncMock()):
+        await getattr(Extension(ExtensionSource.from_settings(settings)), action)()
+
+    assert KEY not in Extension.start_attempts
+    assert kraken._extension_start_try_valid(settings) is (action == "enable")
+
+
 async def crash_loop(
     lifetime: Callable[[int], int],
     seconds: int,
