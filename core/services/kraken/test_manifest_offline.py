@@ -112,6 +112,9 @@ class FakeDownload:
     async def __aexit__(self, *_: Any) -> None:
         return None
 
+    async def read(self) -> bytes:
+        return b""
+
     async def json(self, **_: Any) -> List[Dict[str, str]]:
         return [make_entry("good").dict()]
 
