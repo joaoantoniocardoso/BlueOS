@@ -58,6 +58,7 @@ addopts = "--cov-report html --cov-report term"
 
 [tool.pytest.ini_options]
 markers = [
+    "docker: needs a real Docker daemon, skipped unless the test environment names one",
     "timeout",
 ]
 
