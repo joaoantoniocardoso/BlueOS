@@ -860,10 +860,11 @@ class Extension:
             async with docker_timeout(), DockerCtx() as client:
                 temp_reference = f"{old_settings.docker}:{old_settings.tag}"
                 await client.images.tag(temp_reference, f"{source.docker}:{source.tag}")
-                try:
+            try:
+                async with docker_timeout(), DockerCtx() as client:
                     await client.images.delete(temp_reference, force=True, noprune=False)
-                except Exception as error:
-                    logger.warning(f"Failed to remove temporary image tag {temp_reference}: {error}")
+            except Exception as error:
+                logger.warning(f"Failed to remove temporary image tag {temp_reference}: {error}")
 
         temp_extension._save_settings()
         cls.temp_extension_activity.pop(old_settings.tag, None)

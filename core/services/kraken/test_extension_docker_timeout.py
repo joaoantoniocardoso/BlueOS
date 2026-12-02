@@ -245,6 +245,34 @@ async def test_finalize_retag_hangs(env: Any) -> None:
     assert "image.delete" not in fake.calls, "the temporary tag is the last reference to the upload"
 
 
+async def test_finalize_delete_of_the_temporary_tag_hangs(env: Any) -> None:
+    fake = FakeDocker(hang={"image.delete"})
+    temp = ExtensionSettings(
+        identifier="",
+        name="Up",
+        docker="local/up",
+        tag="temp-abc",
+        permissions="{}",
+        enabled=False,
+        user_permissions="",
+    )
+    env.extensions.append(temp)
+    fake.images[temp.fullname()] = "id-up"
+    source = ExtensionSource(identifier="org.up", tag="1.0", name="Up", docker="org/up", enabled=True, permissions="{}")
+    with use_docker(fake):
+        task = asyncio.ensure_future(
+            Extension.finalize_temporary_extension(Extension(ExtensionSource.from_settings(temp)), source)
+        )
+        done, _ = await asyncio.wait({task}, timeout=GUARD)
+        await release(fake)
+        if not done:
+            task.cancel()
+    assert done, "finalize must return"
+    assert task.exception() is None, "the delete of the temporary tag is best effort"
+    assert "image.delete" in fake.calls
+    assert fake.images["org/up:1.0"] == "id-up", "the retag is kept"
+
+
 @pytest.mark.usefixtures("env")
 async def test_install_without_pull_hangs_while_checking_the_local_image() -> None:
     fake = FakeDocker(hang={"image.inspect"})
