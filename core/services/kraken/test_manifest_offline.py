@@ -103,6 +103,7 @@ class FakeDownload:
     def __init__(self, online: bool) -> None:
         self.online = online
         self.status = 200
+        self.headers: Dict[str, str] = {}
 
     async def __aenter__(self) -> "FakeDownload":
         if not self.online:
