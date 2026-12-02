@@ -325,8 +325,7 @@ async def test_consolidated_routes_expose_conflicts(world: World) -> None:
     two_repos(world)
 
     request = mock.Mock(is_disconnected=mock.AsyncMock(return_value=False))
-    for route in (lambda: v2_manifest.fetch_consolidated(request), v1_index.fetch_manifest):
-        body = await route()
+    for body in (await v2_manifest.fetch_consolidated(request), await v1_index.fetch_manifest()):
         assert len(body) == 1
         assert [c.manifest for c in body[0].conflicts] == ["m2"]
         assert (body[0].docker, body[0].manifest, body[0].manifest_name) == (OTHER, "m1", "Source m1")
