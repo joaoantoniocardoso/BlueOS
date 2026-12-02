@@ -131,7 +131,21 @@ echo "$python_packages" | parallel 'mypy {} --cache-dir "{}/__mypycache__"'
 (cd tests/e2e && mypy --config-file ../../pyproject.toml --explicit-package-bases . --cache-dir __mypycache__)
 
 echo "Running pytest.."
+# The services share top-level module names (api, utils, settings...) and one pytest process has one sys.path and one
+# sys.modules, so each project (a service, a lib, a tool, bootstrap) gets its own process. Coverage is appended and
+# checked once, after the last process. loadfile keeps the tests of one file on one worker: a project with few files has
+# more workers than tests, and tests of one file that run at the same time can share a settings file.
 # The e2e tests boot a VM and run in their own CI job
-pytest -n 10 --durations=0 --cov --cov-report term --cov-report html --ignore tests/e2e
+test_projects=$(git ls-files '*/test_*.py' '*_test.py' | grep -v '^tests/e2e/' \
+    | awk -F/ '$1 == "core" {print $1 "/" $2 "/" $3; next} {print $1}' | sort -u)
+coverage erase
+tests_failed=false
+for test_project in $test_projects; do
+    pytest -n 10 --dist loadfile --durations=0 --cov --cov-append --cov-report= --cov-fail-under=0 --ignore tests/e2e \
+        "$test_project" || tests_failed=true
+done
+coverage html
+coverage report
+[ "$tests_failed" = false ]
 
 exit 0
