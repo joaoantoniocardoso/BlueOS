@@ -84,9 +84,11 @@ class FakeEngine:
         }  # fmt: skip
         return name
 
-    async def _list(self, filters: Dict[str, Any]) -> List[FakeContainer]:
+    async def _list(self, filters: Dict[str, Any], **options: Any) -> List[FakeContainer]:
         await asyncio.sleep(0)
         found = list(self.containers.items())
+        if not options.get("all"):
+            found = [(name, info) for name, info in found if info["State"]["Running"]]
         if "name" in filters:
             wanted = next(iter(filters["name"]))
             found = [(name, info) for name, info in found if wanted in name]
@@ -163,6 +165,8 @@ async def anext_all(generator: Any) -> None:
 
 
 async def test_cleaner_waits_for_the_container_lock_before_it_removes_a_dangling_container(world: Any) -> None:
+    # The cleaner does nothing when the settings hold no extension, so keep one that is not the dangling container
+    world.settings.extensions = [make_settings("2")]
     name = world.engine.add("1", running=True)
 
     async with Extension.container_lock(name):
