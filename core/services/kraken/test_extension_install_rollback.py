@@ -488,7 +488,7 @@ async def test_never_installs_the_local_image_without_pulling(env: Any) -> None:
 
 
 INSTALL_FIELDS = {
-    "identifier": "ext",
+    "identifier": "ab.cd",
     "tag": "1",
     "name": "Ext",
     "docker": DOCKER,
