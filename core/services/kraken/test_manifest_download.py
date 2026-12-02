@@ -395,6 +395,8 @@ async def test_shared_url_copy_goes_with_the_last_source_that_uses_it(server: An
 async def test_old_url_copy_goes_with_the_last_source_that_moves_away(server: Any, manager: ManifestManager) -> None:
     path = await warm_disk_copy(server, manager, source=False)
     first, second = add_row(server.url, "first"), add_row(server.url, "second")
+    # The duplicate check refuses two sources with the same name and url, so the two rows need different names
+    second.name = "second"
     server.release.set()
     await manager._fetch_manifest_data(server.url)
     await wait_for_refresh(manager)
