@@ -223,15 +223,15 @@ async def test_cleaner_removes_a_legacy_named_container_created_after_startup() 
     legacy = FakeContainer(entry.legacy_container_name(), entry.fullname())
     client = FakeClient(legacy)
 
-    async def running(**_: Any) -> List[Any]:
-        return [SimpleNamespace(name=f"/{legacy.name}")]
+    async def running(**_: Any) -> List[str]:
+        return [legacy.name]
 
     instance = kraken_module.Kraken.__new__(kraken_module.Kraken)
     instance.legacy_adopted = True
     with (
         mock.patch.object(Extension, "_fetch_settings", return_value=[entry]),
         mock.patch.object(Extension, "remove", new_callable=mock.AsyncMock) as remove,
-        mock.patch.object(ContainerManager, "get_running_containers", side_effect=running),
+        mock.patch.object(ContainerManager, "get_running_container_names", side_effect=running),
         mock.patch("kraken.DockerCtx", return_value=FakeCtx(client)),
     ):
         await instance.kill_dangling_containers()
@@ -310,8 +310,8 @@ async def test_cleaner_never_removes_the_container_that_could_not_be_adopted() -
     stuck = FakeContainer(entry.legacy_container_name(), entry.fullname())
     stray = FakeContainer("extension-stray", "org/stray:1")
 
-    async def running(**_: Any) -> List[Any]:
-        return [SimpleNamespace(name=f"/{stuck.name}"), SimpleNamespace(name=f"/{stray.name}")]
+    async def running(**_: Any) -> List[str]:
+        return [stuck.name, stray.name]
 
     instance = kraken_module.Kraken.__new__(kraken_module.Kraken)
     instance.legacy_adopted = True
@@ -319,7 +319,7 @@ async def test_cleaner_never_removes_the_container_that_could_not_be_adopted() -
     with (
         mock.patch.object(Extension, "_fetch_settings", return_value=[entry]),
         mock.patch.object(Extension, "remove", new_callable=mock.AsyncMock) as remove,
-        mock.patch.object(ContainerManager, "get_running_containers", side_effect=running),
+        mock.patch.object(ContainerManager, "get_running_container_names", side_effect=running),
     ):
         await instance.kill_dangling_containers()
 
@@ -331,14 +331,14 @@ async def test_cleaner_leaves_containers_alone_until_legacy_adoption_has_worked(
     legacy = FakeContainer(entry.legacy_container_name(), entry.fullname())
     client = FakeClient(legacy)
 
-    async def running(**_: Any) -> List[Any]:
-        return [SimpleNamespace(name=f"/{legacy.name}")]
+    async def running(**_: Any) -> List[str]:
+        return [legacy.name]
 
     instance = kraken_module.Kraken.__new__(kraken_module.Kraken)
     with (
         mock.patch.object(Extension, "_fetch_settings", return_value=[entry]),
         mock.patch.object(Extension, "remove", new_callable=mock.AsyncMock) as remove,
-        mock.patch.object(ContainerManager, "get_running_containers", side_effect=running),
+        mock.patch.object(ContainerManager, "get_running_container_names", side_effect=running),
         mock.patch("kraken.DockerCtx", return_value=FakeCtx(client)),
     ):
         await instance.kill_dangling_containers()
