@@ -21,6 +21,7 @@ def test_crash_loop_backs_off(blueos: BlueOS, target: Target) -> None:
         "docker": "test/crashy",
         "tag": "1.0",
         "enabled": True,
+        "pull": "if-missing",
         "permissions": json.dumps({"Entrypoint": ["sh", "-c", "sleep 1"]}),
     }
     install = urllib.request.Request(

@@ -48,6 +48,7 @@ def install(target: Target, tag: str) -> None:
         "tag": tag,
         "enabled": True,
         "permissions": "{}",
+        "pull": "if-missing",
     }
     # The pull of the fake repository fails and is ignored: the image is already in the VM
     target.shell(
