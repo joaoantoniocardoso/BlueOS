@@ -20,7 +20,7 @@ LAYER_BYTES = 12 * 1024 * 1024
 BYTES_PER_SECOND = 100 * 1024
 IDENTIFIER = "e2e.update"
 DOCKER = f"localhost:{PROXY_PORT}/slow"
-OLD_CONTAINER = f"extension-localhost{PROXY_PORT}slow1"
+OLD_CONTAINER = f"extension-localhost_3a{PROXY_PORT}_2fslow_3a1"
 
 
 def expect(condition: bool, message: str = "condition not met") -> None:

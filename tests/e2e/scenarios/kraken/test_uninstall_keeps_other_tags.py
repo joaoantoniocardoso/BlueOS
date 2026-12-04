@@ -9,7 +9,7 @@ from utils.retry import wait_until
 
 IDENTIFIER = "sil.sharedimage"
 REPOSITORY = "silext/sharedimage"
-CONTAINER_PREFIX = "extension-silextsharedimage"
+CONTAINER_PREFIX = "extension-silext_2fsharedimage"
 SHARED_TAG = "shared"
 
 
