@@ -318,10 +318,12 @@
       :manifest="manifest"
       :installed-extensions="installed_extensions"
       :downloaded-bytes="manifest_downloaded_bytes"
+      :refreshing="manifest_refreshing"
       @clicked="showModal"
       @update="update"
       @show-conflicts="browseSources"
       @refresh="fetchManifest"
+      @refresh-catalog="refreshManifest"
     />
     <BazaarTab
       v-show="is_bazaar_tab"
@@ -543,6 +545,7 @@ export default Vue.extend({
       manifest: undefined as undefined | string | ExtensionData[],
       manifest_downloaded_bytes: undefined as undefined | number,
       manifest_abort_controller: null as null | AbortController,
+      manifest_refreshing: false,
       dockers_fetch_done: false,
       dockers_fetch_failed: false,
       show_pull_output: false,
@@ -1017,6 +1020,20 @@ export default Vue.extend({
         if (!controller.signal.aborted) {
           this.manifest = String(error)
         }
+      }
+    },
+    async refreshManifest(): Promise<void> {
+      this.manifest_refreshing = true
+      try {
+        const { manifest, refresh_error } = await kraken.refreshConsolidatedManifests()
+        this.manifest = manifest
+        if (refresh_error) {
+          notifier.pushBackError('EXTENSIONS_MANIFEST_REFRESH_FAIL', refresh_error, true)
+        }
+      } catch (error) {
+        this.manifest = String(error)
+      } finally {
+        this.manifest_refreshing = false
       }
     },
     async fetchInstalledExtensions(): Promise<void> {
