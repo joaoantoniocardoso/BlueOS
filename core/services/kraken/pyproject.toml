@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Manages BlueOS extensions."
 requires-python = ">=3.11"
 dependencies = [
-    "aiocache==0.12.2",
     "aiodocker==0.21.0",
     "anyio==3.7.1",
     "appdirs==1.4.4",
