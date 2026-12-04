@@ -68,6 +68,7 @@ class CatalogServer:  # pylint: disable=too-many-instance-attributes
         self.etag: Optional[str] = None
         self.if_none_match: List[Optional[str]] = []
         self.body: Optional[bytes] = None
+        self.content_type = "application/json"
 
     async def handle(self, _request: web.Request) -> web.StreamResponse:
         self.requests += 1
@@ -99,7 +100,7 @@ class CatalogServer:  # pylint: disable=too-many-instance-attributes
         if self.etag and _request.headers.get("If-None-Match") == self.etag:
             return web.Response(status=304, headers=headers)
         if self.body is not None:
-            response = web.StreamResponse(headers={"Content-Type": "application/json", **headers})
+            response = web.StreamResponse(headers={"Content-Type": self.content_type, **headers})
             await response.prepare(_request)
             for start in range(0, len(self.body), 65536):
                 await response.write(self.body[start : start + 65536])
@@ -766,9 +767,9 @@ async def test_catalog_of_a_source_that_is_being_added_is_stored(
     threads: List[threading.Thread] = []
     original = catalog_file.scan
 
-    def recording_scan(source: Any) -> Any:
+    def recording_scan(source: Any, *args: Any) -> Any:
         threads.append(threading.current_thread())
-        return original(source)
+        return original(source, *args)
 
     monkeypatch.setattr(catalog_file, "scan", (recording_scan))
     server.release.set()
@@ -940,7 +941,7 @@ def test_scan_finds_every_element_with_its_bytes_whatever_the_chunk_size(
     path = tmp_path / "c.json"
     path.write_bytes(raw)
     with path.open("rb") as f:
-        entries, spans, digest = catalog_file.scan(f)
+        entries, spans, digest, _ = catalog_file.scan(f)
     assert [item.identifier for item in entries] == [f"e{i}" for i in range(5)]
     assert [json.loads(raw[start : start + length]) for start, length in spans] == catalog
     assert digest == hashlib.sha256(raw).hexdigest()
@@ -1042,7 +1043,7 @@ async def test_listing_after_a_file_replace_indexes_the_new_file_once(
     os.replace(replacement, path)
     scans: List[int] = []
     original = catalog_file.scan
-    monkeypatch.setattr(catalog_file, "scan", (lambda source: scans.append(1) or original(source)))  # type: ignore
+    monkeypatch.setattr(catalog_file, "scan", (lambda source, *args: scans.append(1) or original(source, *args)))  # type: ignore
 
     listing = await manager.fetch_consolidated(readme=True)
     assert [readme_of(listing, name) for name in names] == [f"new {name}" for name in names]
@@ -1213,9 +1214,9 @@ async def test_stream_reads_the_file_off_the_event_loop(
     threads: List[threading.Thread] = []
     original = catalog_file.parse_element
 
-    def recording(item: Any, raw: bytes, path: Path) -> Any:
+    def recording(item: Any, raw: bytes, path: Path, *args: Any) -> Any:
         threads.append(threading.current_thread())
-        return original(item, raw, path)
+        return original(item, raw, path, *args)
 
     monkeypatch.setattr(catalog_file, "parse_element", recording)
     await collect(await manager.stream_entries(entries))
@@ -1308,3 +1309,149 @@ async def test_copy_kept_after_a_failed_store_goes_with_its_source_or_when_nothi
 
     await manager._fetch_manifest_data(server.url)  # no source uses the URL: the refresh drops what it made
     assert not list(folder.glob("catalog-*"))
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_catalog_in_the_charset_of_the_response_header_is_read_and_kept_with_it(
+    server: Any, manager: ManifestManager, restart: bool
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.etag = 'W/"latin"'
+    server.content_type = "application/json; charset=ISO-8859-1"
+    server.body = json.dumps(
+        [readme_entry("a", "caf\u00e9 \u00fc"), readme_entry("b", "x")], ensure_ascii=False
+    ).encode("latin-1")
+    await manager._fetch_manifest_data(server.url)
+    if restart:
+        ManifestManager._memory.clear()  # type: ignore[attr-defined]
+        server.release.clear()  # the copy on the disk must be readable, a new download would wait for the host
+    entries = await asyncio.wait_for(manager._fetch_manifest_data(server.url), timeout=1)
+    assert [item.identifier for item in entries] == ["a", "b"]
+    assert readme_of(await manager._with_readmes(entries), "a") == "caf\u00e9 \u00fc"
+    full = await collect(await manager.stream_entries(entries))
+    assert [item["versions"]["v1"]["readme"] for item in json.loads(full)] == ["caf\u00e9 \u00fc", "x"]
+    server.release.set()  # lets the refresh that the cold call started finish
+    await wait_for_refresh(manager)
+
+
+async def test_charset_that_python_does_not_know_is_read_as_utf8_like_aiohttp_does(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.content_type = "application/json; charset=no-such-charset"
+    server.catalog = [readme_entry("a", "caf\u00e9")]
+    server.body = json.dumps(server.catalog, ensure_ascii=False).encode()
+    entries = await manager._fetch_manifest_data(server.url)
+    assert readme_of(await manager._with_readmes(entries), "a") == "caf\u00e9"
+
+
+async def test_charset_that_needs_a_byte_order_mark_is_refused_with_the_reason(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.content_type = "application/json; charset=utf-16"
+    server.body = json.dumps([entry("a")]).encode("utf-16")
+    with pytest.raises(ManifestDataParseFailed):
+        await manager._fetch_manifest_data(server.url)
+    assert not list(Path(ManifestManager._manager.config_folder).glob("catalog-*"))
+
+
+@pytest.mark.parametrize("stored", ["null", "[]", "not json", '{"etag": 1}'])
+async def test_unusable_etag_file_drops_the_etag_and_keeps_the_copy(
+    server: Any, manager: ManifestManager, stored: str
+) -> None:
+    path = await warm_disk_copy(server, manager)
+    path.with_suffix(".etag").write_text(stored)
+    entries = await asyncio.wait_for(manager._fetch_manifest_data(server.url), timeout=1)
+    assert [item.identifier for item in entries] == ["old"]
+    server.release.set()
+    await wait_for_refresh(manager)
+    assert server.if_none_match == [None]
+
+
+async def test_file_replaced_in_the_same_charset_is_indexed_again_with_that_charset(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.content_type = "application/json; charset=ISO-8859-1"
+    server.body = json.dumps([readme_entry("a", "caf\u00e9"), readme_entry("b", "old")], ensure_ascii=False).encode(
+        "latin-1"
+    )
+    entries = await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    replacement = path.with_suffix(".replacement")
+    replacement.write_bytes(
+        json.dumps([readme_entry("z", "z" * 99), readme_entry("b", "n\u00fc\u00e9w")], ensure_ascii=False).encode(
+            "latin-1"
+        )
+    )
+    os.replace(replacement, path)
+    only_b = [item for item in entries if item.identifier == "b"]
+    assert readme_of(await manager._with_readmes(only_b), "b") == "n\u00fc\u00e9w"
+
+
+async def test_download_that_cannot_be_opened_for_the_sync_leaves_no_file_and_no_readme_source(
+    manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "https://example.invalid/open.json"
+    temp, scan = downloaded_file(url, [readme_entry("a", "readme a")])
+    real_open = os.open
+
+    def refuse(path: Any, *args: Any, **kwargs: Any) -> int:
+        if str(path).endswith(".tmp"):
+            raise OSError(5, "Input/output error")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", refuse)
+    error = ManifestManager._write_disk_copy(url, temp, None, scan)
+    assert error is not None and "Input/output error" in error
+    assert not temp.exists() and not ManifestManager._catalog_path(url).exists()
+    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
+        await manager._with_readmes(scan.entries)
+
+
+async def test_etag_file_that_could_not_be_replaced_does_not_lend_its_old_charset_to_the_new_body(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.content_type = "application/json; charset=ISO-8859-1"
+    server.body = json.dumps([readme_entry("a", "old")], ensure_ascii=False).encode("latin-1")
+    await manager._fetch_manifest_data(server.url)
+    assert ManifestManager._etag_path(server.url).exists()
+
+    server.content_type = "application/json; charset=utf-8"
+    server.body = json.dumps([readme_entry("a", "caf\u00e9")], ensure_ascii=False).encode()
+    ManifestManager._memory[server.url].expires = 0.0  # type: ignore[attr-defined]
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ManifestManager, "_write_etag", staticmethod(lambda *_a: (_ for _ in ()).throw(OSError(30, "ro")))
+        )
+        await manager._fetch_manifest_data(server.url)
+        await wait_for_refresh(manager)
+    ManifestManager._memory.clear()  # type: ignore[attr-defined]
+    entries = await manager._fetch_manifest_data(server.url)
+    assert readme_of(await manager._with_readmes(entries), "a") == "caf\u00e9"
+    server.release.set()
+    await wait_for_refresh(manager)
+
+
+async def test_charset_of_the_etag_file_is_only_used_for_the_body_it_was_stored_with(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.content_type = "application/json; charset=ISO-8859-1"
+    server.body = json.dumps([readme_entry("a", "old")], ensure_ascii=False).encode("latin-1")
+    await manager._fetch_manifest_data(server.url)
+    # A crash between the move of the new body and the write of its etag file leaves the old etag file
+    ManifestManager._catalog_path(server.url).write_bytes(
+        json.dumps([readme_entry("a", "caf\u00e9")], ensure_ascii=False).encode()
+    )
+    copy = ManifestManager._read_disk_copy(server.url)
+    assert copy is not None and copy.etag is None
+    assert readme_of(await manager._with_readmes(copy.data), "a") == "caf\u00e9"

@@ -24,12 +24,14 @@ class CatalogFile:
     inode: int
     size: int
     spans: List[Tuple[int, int]]
+    encoding: str
 
 
 class Scan(NamedTuple):
     entries: List[RepositoryEntry]
     spans: List[Tuple[int, int]]
     digest: str
+    encoding: str
 
 
 class ElementReader:
@@ -61,7 +63,7 @@ class ElementReader:
         # holds, which cannot change under us, and take the elements from it.
         if self._reindexed is None:
             source.seek(0)  # earlier elements moved the position
-            current = scan(source)
+            current = scan(source, file.encoding)
             self._reindexed = {
                 other.identifier: span for other, span in reversed(list(zip(current.entries, current.spans)))
             }
@@ -89,14 +91,17 @@ class ElementReader:
                 raise ManifestDataFetchFailed(f"Unable to read catalog copy {path}: {e!r}") from e
             except ValueError as e:
                 raise ManifestDataParseFailed(f"Unable to parse catalog copy {path}: {e!r}") from e
-        return parse_element(item, raw, path)
+        return parse_element(item, raw, path, item._origin[0].encoding)
 
 
-def scan(source: BinaryIO) -> Scan:
+def scan(source: BinaryIO, encoding: str = "utf-8") -> Scan:
     """Reads a catalog, a JSON list, one element at a time. Keeps each element without its readmes, with the
     offset and length of its bytes in the file, so a readme can be read later without loading the rest."""
     decoder = json.JSONDecoder()
-    utf8 = codecs.getincrementaldecoder("utf-8")()
+    if "ab".encode(encoding) != "a".encode(encoding) + "b".encode(encoding):
+        # The offsets of the elements are the byte lengths of their text, which a byte order mark would break
+        raise ValueError(f"The catalog encoding {encoding} is not supported: its text starts with a byte order mark")
+    decoder_of_bytes = codecs.getincrementaldecoder(encoding)()
     digest = hashlib.sha256()
     text = ""
     base = 0  # offset in the file of the first byte of `text`
@@ -107,7 +112,7 @@ def scan(source: BinaryIO) -> Scan:
         raw = source.read(max(SCAN_CHUNK, len(text)))  # an element longer than a chunk makes the next read longer
         digest.update(raw)
         at_end = not raw
-        text += utf8.decode(raw, final=at_end)
+        text += decoder_of_bytes.decode(raw, final=at_end)
 
     def skip_whitespace(index: int) -> int:
         while True:
@@ -139,29 +144,38 @@ def scan(source: BinaryIO) -> Scan:
                 if at_end:
                     raise
                 fill()
-        spans.append((base + len(text[:index].encode()), len(text[index:end].encode())))
+        spans.append((base + len(text[:index].encode(encoding)), len(text[index:end].encode(encoding))))
         entries.append(RepositoryEntry.parse_obj(element).without_readme())
-        base += len(text[:end].encode())
+        base += len(text[:end].encode(encoding))
         text, index = text[end:], 0
     if skip_whitespace(index + 1) < len(text):  # also reads the rest of the file, for the hash
         raise ValueError("Unexpected data after the catalog list")
-    return Scan(entries, spans, digest.hexdigest())
+    return Scan(entries, spans, digest.hexdigest(), encoding)
 
 
-def scan_file(path: Path) -> Scan:
+def file_digest(source: BinaryIO) -> str:
+    """The hash that scan() makes, without a parse"""
+    digest = hashlib.sha256()
+    while chunk := source.read(SCAN_CHUNK):
+        digest.update(chunk)
+    source.seek(0)
+    return digest.hexdigest()
+
+
+def scan_file(path: Path, encoding: str = "utf-8") -> Scan:
     with path.open("rb") as source:
-        return scan(source)
+        return scan(source, encoding)
 
 
 def attach_origin(path: Path, stat: os.stat_result, scanned: Scan) -> None:
-    file = CatalogFile(path, stat.st_dev, stat.st_ino, stat.st_size, scanned.spans)
+    file = CatalogFile(path, stat.st_dev, stat.st_ino, stat.st_size, scanned.spans, scanned.encoding)
     for index, item in enumerate(scanned.entries):
         item._origin = (file, index)  # pylint: disable=protected-access
 
 
-def parse_element(item: RepositoryEntry, raw: bytes, path: Path) -> RepositoryEntry:
+def parse_element(item: RepositoryEntry, raw: bytes, path: Path, encoding: str) -> RepositoryEntry:
     try:
-        full = RepositoryEntry.parse_obj(json.loads(raw.decode("utf-8")))
+        full = RepositoryEntry.parse_obj(json.loads(raw.decode(encoding)))
     except ValueError as e:
         raise ManifestDataParseFailed(f"Unable to parse extension {item.identifier} in {path}: {e!r}") from e
     if full.identifier != item.identifier:

@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import hashlib
 import json
 import os
@@ -155,17 +156,30 @@ class ManifestManager:
         return cls._catalog_path(url).with_suffix(".etag")
 
     @classmethod
-    def _read_etag(cls, url: str, digest: str) -> Optional[str]:
-        """The etag is only good for the body it was stored with"""
+    def _read_stored(cls, url: str) -> Dict[str, Any]:
+        """What was stored with the catalog file: its etag, the hash of its body and its encoding"""
         path = cls._etag_path(url)
         try:
             stored = json.loads(path.read_text())
-            return cast(Optional[str], stored["etag"]) if stored["digest"] == digest else None
+            if not isinstance(stored, dict):
+                raise ValueError("it is not a JSON object")
+            return cast(Dict[str, Any], stored)
         except FileNotFoundError:
-            return None
+            return {}
         except Exception as e:
             logger.warning(f"Ignoring unreadable etag file {path}, the catalog will be downloaded again: {e!r}")
-            return None
+            return {}
+
+    @staticmethod
+    def _response_encoding(resp: aiohttp.ClientResponse) -> str:
+        """The charset of the header, as aiohttp reads a JSON body. No charset, or one that Python does not know,
+        is UTF-8."""
+        if resp.charset:
+            try:
+                return codecs.lookup(resp.charset).name
+            except LookupError:
+                pass
+        return "utf-8"
 
     @classmethod
     def _read_disk_copy(cls, url: str) -> Optional[CatalogEntry]:
@@ -173,11 +187,15 @@ class ManifestManager:
         if not path.exists():
             return None
         try:
+            stored = cls._read_stored(url)
             with path.open("rb") as source:
                 stat = os.fstat(source.fileno())
-                scan = catalog_file.scan(source)
+                # The etag and the encoding are only good for the body they were stored with: after a crash between
+                # the move of a new body and the write of its etag file, they belong to the old one.
+                ours = stored.get("digest") == catalog_file.file_digest(source)
+                scan = catalog_file.scan(source, stored.get("encoding", "utf-8") if ours else "utf-8")
             catalog_file.attach_origin(path, stat, scan)
-            return CatalogEntry(scan.entries, cls._read_etag(url, scan.digest), 0.0, stat.st_mtime, scan.digest)
+            return CatalogEntry(scan.entries, stored.get("etag") if ours else None, 0.0, stat.st_mtime, scan.digest)
         except Exception as e:
             logger.warning(f"Ignoring unreadable catalog copy {path} of {url}, downloading it again: {e!r}")
             return None
@@ -207,12 +225,12 @@ class ManifestManager:
             logger.warning(f"Unable to remove temporary catalog file {temp}: {e!r}")
 
     @classmethod
-    def _write_etag(cls, url: str, etag: Optional[str], digest: str) -> None:
+    def _write_etag(cls, url: str, etag: Optional[str], digest: str, encoding: str) -> None:
         path = cls._etag_path(url)
         temp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
         try:
             with temp.open("w") as f:
-                json.dump({"etag": etag, "digest": digest}, f)
+                json.dump({"etag": etag, "digest": digest, "encoding": encoding}, f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp, path)
@@ -237,7 +255,7 @@ class ManifestManager:
                 os.close(descriptor)
             os.replace(temp, path)
             copy = path
-            cls._write_etag(url, etag, scan.digest)
+            cls._write_etag(url, etag, scan.digest, scan.encoding)
         except Exception as e:
             logger.warning(f"Unable to store catalog copy {path} of {url}: {e!r}")
             error = f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
@@ -278,7 +296,7 @@ class ManifestManager:
             error = cls._touch_disk_copy(url)
             if error is None and etag != stale.etag:
                 try:
-                    cls._write_etag(url, etag, scan.digest)
+                    cls._write_etag(url, etag, scan.digest, scan.encoding)
                 except Exception as e:
                     logger.warning(f"Unable to store the etag of the catalog copy of {url}: {e!r}")
                     error = f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
@@ -497,7 +515,9 @@ class ManifestManager:
                             finally:
                                 await self._on_disk(target.close)
                             try:
-                                scan = await asyncio.to_thread(catalog_file.scan_file, temp)
+                                scan = await asyncio.to_thread(
+                                    catalog_file.scan_file, temp, self._response_encoding(resp)
+                                )
                             except Exception as e:
                                 raise ManifestDataParseFailed(f"Failed to parse manifest data from {url}") from e
                         except BaseException:
