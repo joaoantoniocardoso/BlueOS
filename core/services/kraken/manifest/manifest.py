@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import hashlib
 import json
 import os
@@ -8,7 +9,18 @@ from dataclasses import dataclass
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, cast
+from typing import (
+    Any,
+    BinaryIO,
+    Callable,
+    Dict,
+    List,
+    NamedTuple,
+    Optional,
+    Set,
+    Tuple,
+    cast,
+)
 
 import aiohttp
 import semver
@@ -27,7 +39,6 @@ from manifest.exceptions import (
 from manifest.models import (
     ExtensionVersion,
     Manifest,
-    ManifestData,
     ManifestSource,
     RepositoryEntry,
     UpdateManifestSource,
@@ -39,6 +50,33 @@ MANIFEST_CACHE_TTL = 3600
 # After a failed refresh the stale copy is served this long before the next try. The startup loop asks every 5 s and
 # a try can take 30 s to time out, so one try a minute keeps the link free. A link that comes back shows new data fast.
 MANIFEST_RETRY_DELAY = 60
+DOWNLOAD_CHUNK = 64 * 1024
+SCAN_CHUNK = 64 * 1024
+JSON_WHITESPACE = " \t\n\r"
+
+
+@dataclass(frozen=True)
+class CatalogFile:
+    """One generation of a catalog file: the offset and length of each element, and the identity of the file they
+    belong to. A file that was replaced has another identity, so its old offsets are never used."""
+
+    path: Path
+    device: int
+    inode: int
+    size: int
+    spans: List[Tuple[int, int]]
+
+
+class Scan(NamedTuple):
+    entries: List[RepositoryEntry]
+    spans: List[Tuple[int, int]]
+    digest: str
+
+
+class Download(NamedTuple):
+    temp: Path
+    etag: Optional[str]
+    scan: Scan
 
 
 @dataclass
@@ -49,7 +87,7 @@ class CatalogEntry:
     expires: float
     # time.time() of the last check that worked, to tell the user how old the copy is
     checked: float
-    # Hash of the body, so an unchanged body is not written to the disk again
+    # Hash of the file, so an unchanged body is not written to the disk again
     digest: Optional[str]
 
 
@@ -129,41 +167,155 @@ class ManifestManager:
         return Path(cls._manager.config_folder) / f"catalog-{hashlib.sha256(url.encode()).hexdigest()[:16]}.json"
 
     @classmethod
+    def _etag_path(cls, url: str) -> Path:
+        return cls._catalog_path(url).with_suffix(".etag")
+
+    @staticmethod
+    def _scan(source: BinaryIO) -> Scan:
+        """Reads a catalog, a JSON list, one element at a time. Keeps each element without its readmes, with the
+        offset and length of its bytes in the file, so a readme can be read later without loading the rest."""
+        decoder = json.JSONDecoder()
+        utf8 = codecs.getincrementaldecoder("utf-8")()
+        digest = hashlib.sha256()
+        text = ""
+        base = 0  # offset in the file of the first byte of `text`
+        at_end = False
+
+        def fill() -> None:
+            nonlocal text, at_end
+            raw = source.read(max(SCAN_CHUNK, len(text)))  # an element longer than a chunk makes the next read longer
+            digest.update(raw)
+            at_end = not raw
+            text += utf8.decode(raw, final=at_end)
+
+        def skip_whitespace(index: int) -> int:
+            while True:
+                while index < len(text) and text[index] in JSON_WHITESPACE:
+                    index += 1
+                if index < len(text) or at_end:
+                    return index
+                fill()
+
+        index = skip_whitespace(0)
+        if text[index : index + 1] != "[":
+            raise ValueError("A catalog must be a JSON list")
+        index += 1
+        entries: List[RepositoryEntry] = []
+        spans: List[Tuple[int, int]] = []
+        while True:
+            index = skip_whitespace(index)
+            if text[index : index + 1] == "]":
+                break
+            if entries:
+                if text[index : index + 1] != ",":
+                    raise ValueError(f"Expected a comma after element {len(entries)}")
+                index = skip_whitespace(index + 1)
+            while True:
+                try:
+                    element, end = decoder.raw_decode(text, index)
+                    break
+                except json.JSONDecodeError:
+                    if at_end:
+                        raise
+                    fill()
+            spans.append((base + len(text[:index].encode()), len(text[index:end].encode())))
+            entries.append(RepositoryEntry.parse_obj(element).without_readme())
+            base += len(text[:end].encode())
+            text, index = text[end:], 0
+        if skip_whitespace(index + 1) < len(text):  # also reads the rest of the file, for the hash
+            raise ValueError("Unexpected data after the catalog list")
+        return Scan(entries, spans, digest.hexdigest())
+
+    @staticmethod
+    def _attach_origin(path: Path, stat: os.stat_result, scan: Scan) -> None:
+        file = CatalogFile(path, stat.st_dev, stat.st_ino, stat.st_size, scan.spans)
+        for index, item in enumerate(scan.entries):
+            item._origin = (file, index)  # pylint: disable=protected-access
+
+    @classmethod
+    def _read_etag(cls, url: str, digest: str) -> Optional[str]:
+        """The etag is only good for the body it was stored with"""
+        path = cls._etag_path(url)
+        try:
+            stored = json.loads(path.read_text())
+            return cast(Optional[str], stored["etag"]) if stored["digest"] == digest else None
+        except FileNotFoundError:
+            return None
+        except Exception as e:
+            logger.warning(f"Ignoring unreadable etag file {path}, the catalog will be downloaded again: {e!r}")
+            return None
+
+    @classmethod
     def _read_disk_copy(cls, url: str) -> Optional[CatalogEntry]:
         path = cls._catalog_path(url)
         if not path.exists():
             return None
         try:
-            text = path.read_text()
-            stored = json.loads(text)
-            data = ManifestData.parse_obj(stored["data"]).__root__
-            return CatalogEntry(data, stored["etag"], 0.0, path.stat().st_mtime, cls._digest(text))
+            with path.open("rb") as source:
+                stat = os.fstat(source.fileno())
+                scan = cls._scan(source)
+            cls._attach_origin(path, stat, scan)
+            return CatalogEntry(scan.entries, cls._read_etag(url, scan.digest), 0.0, stat.st_mtime, scan.digest)
         except Exception as e:
             logger.warning(f"Ignoring unreadable catalog copy {path} of {url}, downloading it again: {e!r}")
             return None
 
+    @classmethod
+    def _temp_path(cls, url: str) -> Path:
+        # A name of its own per write, so two writers never share a file. The startup sweep removes leftovers.
+        return cls._catalog_path(url).with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
+
     @staticmethod
-    def _digest(text: str) -> str:
-        return hashlib.sha256(text.encode()).hexdigest()
+    async def _on_disk(func: Callable[..., Any], *args: Any) -> Any:
+        """Runs a disk step off the loop. A disk error is a failed fetch, not an unknown error of the host"""
+        try:
+            return await asyncio.to_thread(func, *args)
+        except OSError as e:
+            raise ManifestDataFetchFailed(f"Unable to store the catalog download on the disk: {e!r}") from e
+
+    @staticmethod
+    def _open_temp(temp: Path) -> BinaryIO:
+        return temp.open("wb")
+
+    @staticmethod
+    def _remove_temp(temp: Path) -> None:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError as e:  # a read-only disk refuses even this, and must not hide the error that came first
+            logger.warning(f"Unable to remove temporary catalog file {temp}: {e!r}")
 
     @classmethod
-    def _write_disk_copy(cls, url: str, text: str) -> Optional[str]:
-        """Returns why the copy could not be stored, or None"""
-        path = cls._catalog_path(url)
-        # A name of its own per write, so two writers never share a file. The startup sweep removes leftovers.
+    def _write_etag(cls, url: str, etag: Optional[str], digest: str) -> None:
+        path = cls._etag_path(url)
         temp = path.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp")
         try:
             with temp.open("w") as f:
-                f.write(text)
+                json.dump({"etag": etag, "digest": digest}, f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp, path)
+        except BaseException:
+            cls._remove_temp(temp)
+            raise
+
+    @classmethod
+    def _write_disk_copy(cls, url: str, temp: Path, etag: Optional[str], scan: Scan) -> Optional[str]:
+        """Moves the downloaded file in place of the copy and stores its etag.
+        Returns why the copy could not be stored, or None"""
+        path = cls._catalog_path(url)
+        try:
+            descriptor = os.open(temp, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+                stat = os.fstat(descriptor)
+            finally:
+                os.close(descriptor)
+            os.replace(temp, path)
+            cls._attach_origin(path, stat, scan)
+            cls._write_etag(url, etag, scan.digest)
         except Exception as e:
             logger.warning(f"Unable to store catalog copy {path} of {url}: {e!r}")
-            try:
-                temp.unlink(missing_ok=True)
-            except OSError as unlink_error:  # a read-only disk refuses even this, and must not hide the error above
-                logger.warning(f"Unable to remove temporary catalog file {temp}: {unlink_error!r}")
+            cls._remove_temp(temp)
             return f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
         return None
 
@@ -181,21 +333,93 @@ class ManifestManager:
 
     @classmethod
     def _save_disk_copy(
-        cls, url: str, etag: Optional[str], payload: Any, stale: Optional[CatalogEntry]
-    ) -> Tuple[Optional[str], Optional[str]]:
-        """Serializes and hashes the body, then writes it, or only touches the copy when the hash is the same.
-        Returns the hash (None when a disk step failed) and why it failed, or None"""
-        text = json.dumps({"etag": etag, "data": payload})
-        digest = cls._digest(text)
-        if stale is not None and digest == stale.digest:
+        cls, url: str, downloaded: Download, stale: Optional[CatalogEntry]
+    ) -> Tuple[List[RepositoryEntry], Optional[str], Optional[str]]:
+        """Moves the downloaded file in place, or only touches the copy when the hash is the same.
+        Returns the entries to keep, the hash (None when a disk step failed) and why it failed, or None"""
+        temp, etag, scan = downloaded
+        if stale is not None and scan.digest == stale.digest:
+            cls._remove_temp(temp)
             error = cls._touch_disk_copy(url)
-            return (None if error else digest), error
-        error = cls._write_disk_copy(url, text)
-        return (None if error else digest), error
+            if error is None and etag != stale.etag:
+                try:
+                    cls._write_etag(url, etag, scan.digest)
+                except Exception as e:
+                    logger.warning(f"Unable to store the etag of the catalog copy of {url}: {e!r}")
+                    error = f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
+            return stale.data, (None if error else scan.digest), error
+        error = cls._write_disk_copy(url, temp, etag, scan)
+        return scan.entries, (None if error else scan.digest), error
+
+    @classmethod
+    def _read_full_entries(cls, items: List[RepositoryEntry]) -> List[RepositoryEntry]:
+        """Reads the elements of entries, with their readmes, from the catalog files. Opens each file once"""
+        positions: Dict[Path, List[int]] = {}
+        for position, item in enumerate(items):
+            origin = item._origin
+            if origin is None:
+                raise ManifestDataFetchFailed(
+                    f"The catalog copy that holds extension {item.identifier} is not on the disk"
+                )
+            positions.setdefault(origin[0].path, []).append(position)
+        full: List[Optional[RepositoryEntry]] = [None] * len(items)
+        for path, wanted in positions.items():
+            try:
+                with path.open("rb") as source:
+                    cls._read_elements(source, items, wanted, full)
+            except OSError as e:
+                raise ManifestDataFetchFailed(f"Unable to read catalog copy {path}: {e!r}") from e
+            except ValueError as e:
+                raise ManifestDataParseFailed(f"Unable to parse catalog copy {path}: {e!r}") from e
+        return cast(List[RepositoryEntry], full)
+
+    @classmethod
+    def _read_elements(
+        cls, source: BinaryIO, items: List[RepositoryEntry], wanted: List[int], full: List[Optional[RepositoryEntry]]
+    ) -> None:
+        stat = os.fstat(source.fileno())
+        reindexed: Optional[Dict[str, Tuple[int, int]]] = None
+        for position in wanted:
+            item = items[position]
+            assert item._origin is not None  # the caller checked it
+            file, index = item._origin
+            if (stat.st_dev, stat.st_ino, stat.st_size) == (file.device, file.inode, file.size):
+                span: Optional[Tuple[int, int]] = file.spans[index]
+            else:
+                # The file was replaced after it was indexed, so its offsets are not ours. Index the file that this
+                # handle holds, which cannot change under us, and take the elements from it.
+                if reindexed is None:
+                    source.seek(0)  # earlier elements of this call moved the position
+                    current = cls._scan(source)
+                    reindexed = {
+                        other.identifier: span for other, span in reversed(list(zip(current.entries, current.spans)))
+                    }
+                span = reindexed.get(item.identifier)
+            if span is None:
+                raise ManifestDataFetchFailed(f"Extension {item.identifier} is not in the catalog copy anymore")
+            source.seek(span[0])
+            full[position] = cls._parse_element(item, source.read(span[1]), file.path)
+
+    @staticmethod
+    def _parse_element(item: RepositoryEntry, raw: bytes, path: Path) -> RepositoryEntry:
+        try:
+            full = RepositoryEntry.parse_obj(json.loads(raw.decode("utf-8")))
+        except ValueError as e:
+            raise ManifestDataParseFailed(f"Unable to parse extension {item.identifier} in {path}: {e!r}") from e
+        if full.identifier != item.identifier:
+            raise ManifestDataParseFailed(f"Catalog copy {path} changed while it was read")
+        return full
+
+    async def _with_readmes(self, entries: List[RepositoryEntry]) -> List[RepositoryEntry]:
+        return await asyncio.to_thread(self._read_full_entries, entries)
 
     @classmethod
     def _remove_unused_catalog_files(cls) -> None:
-        used = {cls._catalog_path(source.url).name for source in cls._settings.manifests}
+        used = {
+            path.name
+            for source in cls._settings.manifests
+            for path in (cls._catalog_path(source.url), cls._etag_path(source.url))
+        }
         for path in Path(cls._manager.config_folder).glob("catalog-*"):
             if path.name in used:
                 continue
@@ -214,6 +438,7 @@ class ManifestManager:
         cls._memory.pop(url, None)
         cls._refresh_errors.pop(url, None)
         cls._catalog_path(url).unlink(missing_ok=True)
+        cls._etag_path(url).unlink(missing_ok=True)
 
     def _is_wanted(self, url: str, generation: int, adding: bool = False) -> bool:
         """A catalog may be stored only while a source uses its URL (a source that is being added is not in the
@@ -277,8 +502,8 @@ class ManifestManager:
             if disk_error:
                 etag, digest = None, None  # the copy is not on the disk, so the next refresh downloads and writes it
         else:
-            data, etag, payload = downloaded
-            digest, disk_error = await asyncio.to_thread(self._save_disk_copy, url, etag, payload, stale)
+            etag = downloaded.etag
+            data, digest, disk_error = await asyncio.to_thread(self._save_disk_copy, url, downloaded, stale)
             if digest is None:
                 etag = None  # the write failed, so the next refresh downloads again and retries it
         if not self._is_wanted(url, generation, validate):
@@ -292,9 +517,9 @@ class ManifestManager:
         self._memory[url] = CatalogEntry(data, etag, time.monotonic() + MANIFEST_CACHE_TTL, time.time(), digest)
         return data
 
-    async def _download_manifest_data(
-        self, url: str, etag: Optional[str]
-    ) -> Optional[Tuple[List[RepositoryEntry], Optional[str], Any]]:
+    async def _download_manifest_data(self, url: str, etag: Optional[str]) -> Optional[Download]:
+        """Streams the body into a temporary file and reads its elements. Returns the file, the etag and the
+        entries, or None when the host says the copy is current. The caller owns the file."""
         try:
             async with aiohttp.ClientSession(timeout=MANIFEST_DOWNLOAD_TIMEOUT) as session:
                 headers = {"Accept": "application/json"}
@@ -309,12 +534,23 @@ class ManifestManager:
                                 f"Failed to fetch manifest data from {url} with status {resp.status}"
                             )
 
-                        await resp.read()  # a stalled body times out here, outside the parse try
+                        temp = self._temp_path(url)
                         try:
-                            payload = await resp.json(content_type=None)
-                            return ManifestData.parse_obj(payload).__root__, resp.headers.get("ETag"), payload
-                        except Exception as e:
-                            raise ManifestDataParseFailed(f"Failed to parse manifest data from {url}") from e
+                            # a stalled body times out here, outside the parse try
+                            target = await self._on_disk(self._open_temp, temp)
+                            try:
+                                async for chunk in resp.content.iter_chunked(DOWNLOAD_CHUNK):
+                                    await self._on_disk(target.write, chunk)
+                            finally:
+                                await self._on_disk(target.close)
+                            try:
+                                scan = await asyncio.to_thread(self._scan_file, temp)
+                            except Exception as e:
+                                raise ManifestDataParseFailed(f"Failed to parse manifest data from {url}") from e
+                        except BaseException:
+                            self._remove_temp(temp)
+                            raise
+                        return Download(temp, resp.headers.get("ETag"), scan)
                 except aiohttp.InvalidURL as e:
                     raise ManifestInvalidURL(f"Invalid URL {url}") from e
         except asyncio.TimeoutError as e:
@@ -325,8 +561,13 @@ class ManifestManager:
         except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as e:
             raise ManifestBackendOffline("Unable to fetch manifest, backend is offline") from e
 
+    @classmethod
+    def _scan_file(cls, path: Path) -> Scan:
+        with path.open("rb") as source:
+            return cls._scan(source)
+
     async def _fetch_manifest(
-        self, settings: ManifestSettings, fetch_data: bool = True, validate: bool = False
+        self, settings: ManifestSettings, fetch_data: bool = True, validate: bool = False, readme: bool = True
     ) -> Manifest:
         manifest = Manifest(
             identifier=settings.identifier,
@@ -346,6 +587,8 @@ class ManifestManager:
                     manifest.data = await self._refresh_manifest_data(settings.url, copy, validate=True)
                 else:
                     manifest.data = await self._fetch_manifest_data(settings.url)
+                if readme:
+                    manifest.data = await self._with_readmes(manifest.data)
             except Exception as error:
                 self._source_errors[settings.identifier] = describe_error(error)
                 raise
@@ -354,14 +597,14 @@ class ManifestManager:
 
         return manifest
 
-    async def fetch(self, fetch_data: bool, enabled: bool = False) -> List[Manifest]:
+    async def fetch(self, fetch_data: bool, enabled: bool = False, readme: bool = True) -> List[Manifest]:
         settings: List[ManifestSettings] = self._get_settings()
 
         if enabled:
             settings = [source for source in settings if source.enabled]
 
         results = await asyncio.gather(
-            *[self._fetch_manifest(source, fetch_data) for source in settings],
+            *[self._fetch_manifest(source, fetch_data, readme=readme) for source in settings],
             return_exceptions=True,
         )
 
@@ -376,13 +619,14 @@ class ManifestManager:
                 manifests.append(cast(Manifest, result))
         return manifests
 
-    async def fetch_by_identifier(self, identifier: str, fetch_data: bool) -> Manifest:
+    async def fetch_by_identifier(self, identifier: str, fetch_data: bool, readme: bool = True) -> Manifest:
         settings = self._get_settings_by_identifier(identifier)
 
-        return await self._fetch_manifest(settings, fetch_data)
+        return await self._fetch_manifest(settings, fetch_data, readme=readme)
 
-    async def fetch_consolidated(self) -> List[RepositoryEntry]:
-        manifests = await self.fetch(fetch_data=True, enabled=True)
+    async def fetch_consolidated(self, readme: bool = True) -> List[RepositoryEntry]:
+        # The catalog in memory has no readmes: a listing that returns them reads them from the file at the end.
+        manifests = await self.fetch(fetch_data=True, enabled=True, readme=False)
 
         consolidated = []
         seen_identifiers: Set[str] = set()
@@ -392,7 +636,7 @@ class ManifestManager:
                 consolidated.extend(new_entries)
                 seen_identifiers.update(entry.identifier for entry in new_entries)
 
-        return consolidated
+        return await self._with_readmes(consolidated) if readme else consolidated
 
     def _raise_in_default_source(self, identifier: str) -> None:
         default_identifiers = [source["identifier"] for source in DEFAULT_MANIFESTS]
@@ -452,7 +696,7 @@ class ManifestManager:
         manifest.enabled = source.enabled if source.enabled is not None else manifest.enabled
 
         if validate_url:
-            await self._fetch_manifest(manifest, validate=True)
+            await self._fetch_manifest(manifest, validate=True, readme=False)
 
         self._manager.save()
         if manifest.url != old_url:
@@ -510,9 +754,9 @@ class ManifestManager:
         manifest = []
         if manifest_id is None:
             # Only fetch enabled sources already sorted by priority
-            manifest = await self.fetch_consolidated()
+            manifest = await self.fetch_consolidated(readme=False)
         else:
-            manifest = (await self.fetch_by_identifier(manifest_id, fetch_data=True)).data or []
+            manifest = (await self.fetch_by_identifier(manifest_id, fetch_data=True, readme=False)).data or []
 
         return next((ext for ext in manifest if ext.identifier == extension_id), None)
 
@@ -551,10 +795,14 @@ class ManifestManager:
 
         return ext.versions.get(versions[0]) if versions else None
 
-    async def fetch_extension_version(self, extension_id: str, tag: str) -> Optional[ExtensionVersion]:
+    async def fetch_extension_version(
+        self, extension_id: str, tag: str, readme: bool = False
+    ) -> Optional[ExtensionVersion]:
         ext = await self.fetch_extension(extension_id)
         if not ext:
             return None
+        if readme:
+            ext = (await self._with_readmes([ext]))[0]
 
         return (
             ext.versions.get(tag)
