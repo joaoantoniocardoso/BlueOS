@@ -69,20 +69,25 @@ def fixture_entries() -> List[RepositoryEntry]:
 
 @pytest.fixture(autouse=True)
 def fixture_manager(entries: List[RepositoryEntry]) -> Any:
-    with mock.patch.object(manifest_api.manifest_manager, "fetch_consolidated", mock.AsyncMock(return_value=entries)):
+    # The readme text is read from the catalog file by the manager: here the entries already hold it.
+    with mock.patch.object(
+        manifest_api.manifest_manager, "fetch_consolidated", mock.AsyncMock(return_value=entries)
+    ), mock.patch.object(
+        manifest_api.manifest_manager, "_with_readmes", mock.AsyncMock(side_effect=lambda items: items)
+    ):
         yield
+
+
+@pytest.mark.parametrize("readme", [True, False])
+async def test_consolidated_passes_the_readme_flag_to_the_manager(readme: bool) -> None:
+    await manifest_api.fetch_consolidated(readme=readme)
+    manifest_api.manifest_manager.fetch_consolidated.assert_awaited_once_with(readme)
 
 
 async def test_consolidated_keeps_readme_by_default() -> None:
     versions = (await manifest_api.fetch_consolidated())[0].versions
     assert versions["1.0.0"].readme == "# Hello"
-
-
-async def test_consolidated_can_omit_readme_without_mutating_cache(entries: List[RepositoryEntry]) -> None:
-    versions = (await manifest_api.fetch_consolidated(readme=False))[0].versions
-    assert all(version.readme is None for version in versions.values())
-    assert versions["1.0.0"].docs == "http://docs"
-    assert entries[0].versions["1.0.0"].readme == "# Hello"
+    manifest_api.manifest_manager.fetch_consolidated.assert_awaited_once_with(True)
 
 
 @pytest.mark.parametrize("tag,readme", [("1.0.0", "# Hello"), ("1.1.0", "# Newer")])

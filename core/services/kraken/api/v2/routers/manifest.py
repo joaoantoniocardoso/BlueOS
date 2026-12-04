@@ -81,8 +81,7 @@ async def fetch_consolidated(readme: bool = True) -> list[RepositoryEntry]:
     repository entry is duplicated, the one with the highest priority will be kept. If readme is set to false, the
     per-version readme is omitted, which keeps the payload small on slow links.
     """
-    entries = await manifest_manager.fetch_consolidated()
-    return entries if readme else [entry.without_readme() for entry in entries]
+    return await manifest_manager.fetch_consolidated(readme)
 
 
 @manifest_router_v2.get(
@@ -95,7 +94,7 @@ async def fetch_consolidated_readme(extension_identifier: str, tag: str) -> str:
     """
     Get the readme of one version of an extension from the consolidated manifests.
     """
-    version = await manifest_manager.fetch_extension_version(extension_identifier, tag)
+    version = await manifest_manager.fetch_extension_version(extension_identifier, tag, readme=True)
     if not version:
         raise ExtensionEntryNotFound(f"Version {tag} of extension {extension_identifier} not found")
     return version.readme or ""

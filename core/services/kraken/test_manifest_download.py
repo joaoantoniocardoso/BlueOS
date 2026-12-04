@@ -1,11 +1,13 @@
 # isort: skip_file
-# pylint: disable=redefined-outer-name
+# pylint: disable=redefined-outer-name,too-many-lines
 import asyncio
+import hashlib
 import json
 import os
 import sys
 import threading
 import time
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
@@ -24,7 +26,11 @@ for module_name in _saved:
     sys.modules.pop(module_name, None)
 
 from manifest import manifest as manifest_module  # noqa: E402
-from manifest.exceptions import ManifestBackendOffline, ManifestDataParseFailed  # noqa: E402
+from manifest.exceptions import (  # noqa: E402
+    ManifestBackendOffline,
+    ManifestDataFetchFailed,
+    ManifestDataParseFailed,
+)
 from manifest.manifest import MANIFEST_DOWNLOAD_TIMEOUT, ManifestManager  # noqa: E402
 from manifest.models import ManifestSource, UpdateManifestSource  # noqa: E402
 from settings import ManifestSettings  # noqa: E402
@@ -50,7 +56,7 @@ def entry(identifier: str) -> Dict[str, Any]:
     }
 
 
-class CatalogServer:
+class CatalogServer:  # pylint: disable=too-many-instance-attributes
     def __init__(self) -> None:
         self.requests = 0
         self.release = asyncio.Event()
@@ -58,6 +64,7 @@ class CatalogServer:
         self.catalog: List[Dict[str, Any]] = CATALOG
         self.etag: Optional[str] = None
         self.if_none_match: List[Optional[str]] = []
+        self.body: Optional[bytes] = None
 
     async def handle(self, _request: web.Request) -> web.StreamResponse:
         self.requests += 1
@@ -88,6 +95,12 @@ class CatalogServer:
         headers = {"ETag": self.etag} if self.etag else {}
         if self.etag and _request.headers.get("If-None-Match") == self.etag:
             return web.Response(status=304, headers=headers)
+        if self.body is not None:
+            response = web.StreamResponse(headers={"Content-Type": "application/json", **headers})
+            await response.prepare(_request)
+            for start in range(0, len(self.body), 65536):
+                await response.write(self.body[start : start + 65536])
+            return response
         return web.Response(text=json.dumps(self.catalog), content_type="application/json", headers=headers)
 
 
@@ -341,6 +354,13 @@ async def test_every_refresh_cycle_sends_the_etag(
     assert server.if_none_match == ['W/"v1"', 'W/"v1"']
 
 
+def downloaded_file(url: str, catalog: Any) -> Any:
+    """What the download step hands over: the temporary file and what was read from it"""
+    temp = ManifestManager._temp_path(url)
+    temp.write_text(json.dumps(catalog))
+    return temp, ManifestManager._scan_file(temp)
+
+
 async def test_failed_write_keeps_old_copy_and_leaves_no_temp_file(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch, warnings: List[str]
 ) -> None:
@@ -351,7 +371,8 @@ async def test_failed_write_keeps_old_copy_and_leaves_no_temp_file(
         raise OSError("disk full")
 
     monkeypatch.setattr(os, "replace", failing_replace)
-    error = ManifestManager._write_disk_copy(server.url, json.dumps({"etag": 'W/"v2"', "data": [entry("new")]}))
+    temp, scan = downloaded_file(server.url, [entry("new")])
+    error = ManifestManager._write_disk_copy(server.url, temp, 'W/"v2"', scan)
 
     assert error is not None and "disk full" in error
     assert path.read_text() == before
@@ -479,14 +500,16 @@ def test_writes_of_one_url_do_not_overlap() -> None:
     barrier = threading.Barrier(2)
 
     def write(payload: Any) -> Optional[str]:
+        temp, scan = downloaded_file(url, payload)
         barrier.wait()
-        return ManifestManager._write_disk_copy(url, json.dumps({"etag": 'W/"x"', "data": payload}))
+        return ManifestManager._write_disk_copy(url, temp, 'W/"x"', scan)
 
     for _ in range(20):
         with ThreadPoolExecutor(2) as pool:
             errors = list(pool.map(write, payloads))
         assert errors == [None, None]
-        assert json.loads(ManifestManager._catalog_path(url).read_text())["data"] in payloads
+        assert json.loads(ManifestManager._catalog_path(url).read_text()) in payloads
+        assert not list(ManifestManager._catalog_path(url).parent.glob("catalog-*.tmp"))
 
 
 async def test_rename_checks_the_host_with_the_etag_of_the_copy(server: Any, manager: ManifestManager) -> None:
@@ -554,7 +577,9 @@ def test_startup_sweep_removes_only_unused_catalog_files(monkeypatch: pytest.Mon
     gone = ManifestManager._catalog_path(gone_url)
     leftover = kept.with_suffix(".tmp")
     settings_file = folder / "settings-2.json"
-    for path in (kept, gone, leftover, settings_file):
+    kept_etag = ManifestManager._etag_path(kept_url)
+    gone_etag = ManifestManager._etag_path(gone_url)
+    for path in (kept, gone, leftover, settings_file, kept_etag, gone_etag):
         path.write_text("x")
     add_row(kept_url).enabled = False  # a disabled source keeps its copy
     messages: List[str] = []
@@ -565,7 +590,7 @@ def test_startup_sweep_removes_only_unused_catalog_files(monkeypatch: pytest.Mon
     finally:
         logger.remove(sink_id)
 
-    assert sorted(path.name for path in folder.iterdir()) == sorted([kept.name, settings_file.name])
+    assert sorted(path.name for path in folder.iterdir()) == sorted([kept.name, kept_etag.name, settings_file.name])
     assert sum(gone.name in message for message in messages) == 1
     assert sum(leftover.name in message for message in messages) == 1
 
@@ -649,16 +674,18 @@ async def test_new_etag_for_the_same_body_is_stored(server: Any, manager: Manife
     server.etag = 'W/"v2"'
     await manager._fetch_manifest_data(server.url)
     await wait_for_refresh(manager)
-    assert json.loads(path.read_text())["etag"] == 'W/"v2"'
+    assert json.loads(path.with_suffix(".etag").read_text())["etag"] == 'W/"v2"'
 
 
 @pytest.mark.usefixtures("manager")
-def test_copy_is_flushed_before_it_is_synced(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_copy_is_complete_when_it_is_synced(monkeypatch: pytest.MonkeyPatch) -> None:
     sizes: List[int] = []
     monkeypatch.setattr(os, "fsync", lambda fd: sizes.append(os.fstat(fd).st_size))
-    text = json.dumps({"etag": None, "data": [entry("a")]})
-    assert ManifestManager._write_disk_copy("https://example.invalid/a.json", text) is None
-    assert sizes == [len(text)]
+    url = "https://example.invalid/a.json"
+    temp, scan = downloaded_file(url, [entry("a")])
+    size = temp.stat().st_size
+    assert ManifestManager._write_disk_copy(url, temp, None, scan) is None
+    assert sizes[0] == size
 
 
 async def test_source_removed_while_its_copy_loads_leaves_nothing_in_memory(
@@ -733,18 +760,20 @@ async def test_catalog_of_a_source_that_is_being_added_is_stored(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     threads: List[threading.Thread] = []
-    original = ManifestManager._digest
+    original = ManifestManager._scan
 
-    def recording_digest(text: str) -> str:
+    def recording_scan(source: Any) -> Any:
         threads.append(threading.current_thread())
-        return original(text)
+        return original(source)
 
-    monkeypatch.setattr(ManifestManager, "_digest", staticmethod(recording_digest))
+    monkeypatch.setattr(ManifestManager, "_scan", staticmethod(recording_scan))
     server.release.set()
     await manager.add_source(ManifestSource(name="new", url=server.url, enabled=True), validate_url=True)
     assert ManifestManager._catalog_path(server.url).exists()
     assert server.url in ManifestManager._memory  # type: ignore[attr-defined]
-    assert threads and all(thread is not threading.main_thread() for thread in threads)  # the hash is off the loop
+    assert threads and all(
+        thread is not threading.main_thread() for thread in threads
+    )  # the parse and the hash are off the loop
 
 
 async def test_failed_check_mark_drops_the_etag_so_the_next_refresh_writes_the_copy_again(
@@ -778,3 +807,263 @@ async def test_failed_check_mark_of_an_unchanged_body_makes_the_next_refresh_wri
         await manager._fetch_manifest_data(server.url)
         await wait_for_refresh(manager)
     assert path.exists()
+
+
+def readme_entry(identifier: str, readme: str, tag: str = "v1") -> Dict[str, Any]:
+    version = {"type": "tool", "images": [], "authors": [], "filter_tags": [], "extra_links": {}, "readme": readme}
+    return {**entry(identifier), "versions": {tag: version}}
+
+
+def readme_of(data: Any, identifier: str, tag: str = "v1") -> Optional[str]:
+    readme: Optional[str] = next(item for item in data if item.identifier == identifier).versions[tag].readme
+    return readme
+
+
+async def test_download_of_a_big_catalog_never_holds_the_whole_body_in_memory(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.body = json.dumps([readme_entry(f"ext{i}", f"{i} " + "x" * 40_000) for i in range(200)]).encode()
+    tracemalloc.start()
+    try:
+        data = await manager._fetch_manifest_data(server.url)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(data) == 200
+    assert peak < len(server.body) / 2
+
+
+async def test_catalog_in_memory_has_no_readme_and_the_readme_is_read_from_the_file(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a"), readme_entry("b", "readme b \u00e9\U0001f600")]
+    cached = await manager._fetch_manifest_data(server.url)
+    assert [readme_of(cached, name) for name in "ab"] == [None, None]
+    assert [readme_of(manager._memory[server.url].data, name) for name in "ab"] == [None, None]
+
+    version = await manager.fetch_extension_version("b", "v1", readme=True)
+    assert version is not None and version.readme == "readme b \u00e9\U0001f600"
+    listing = await manager.fetch_consolidated(readme=True)
+    assert [readme_of(listing, name) for name in "ab"] == ["readme a", "readme b \u00e9\U0001f600"]
+    assert [readme_of(await manager.fetch_consolidated(readme=False), name) for name in "ab"] == [None, None]
+    assert [readme_of(manager._memory[server.url].data, name) for name in "ab"] == [None, None]
+
+
+async def test_listing_without_readme_never_opens_the_file(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a")]
+    await manager._fetch_manifest_data(server.url)
+    ManifestManager._catalog_path(server.url).unlink()
+
+    assert [item.identifier for item in await manager.fetch_consolidated(readme=False)] == ["a"]
+    assert (await manager.fetch_extension("a")) is not None
+    with pytest.raises(ManifestDataFetchFailed):
+        await manager.fetch_consolidated(readme=True)
+
+
+async def test_readme_comes_from_the_file_that_was_indexed_when_the_file_was_replaced(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "old a"), readme_entry("b", "old b")]
+    await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    replacement = path.with_suffix(".replacement")
+    replacement.write_text(json.dumps([readme_entry("z", "z" * 5000), readme_entry("b", "new b")]))
+    os.replace(replacement, path)
+
+    version = await manager.fetch_extension_version("b", "v1", readme=True)
+    assert version is not None and version.readme == "new b"
+
+
+async def test_truncated_file_is_an_error_not_a_wrong_readme(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "a" * 3000), readme_entry("b", "b" * 3000)]
+    await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    path.write_bytes(path.read_bytes()[:4000])
+
+    with pytest.raises(ManifestDataParseFailed):
+        await manager.fetch_extension_version("b", "v1", readme=True)
+
+
+async def test_lone_surrogate_in_a_readme_does_not_break_the_catalog(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.body = json.dumps([readme_entry("a", "x\ud800y"), readme_entry("b", "fine")]).encode()
+    assert [item.identifier for item in await manager._fetch_manifest_data(server.url)] == ["a", "b"]
+    version = await manager.fetch_extension_version("a", "v1", readme=True)
+    assert version is not None and version.readme == "x\ud800y"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        json.dumps([readme_entry("a", "caf\u00e9")]).replace("\\u00e9", "\xe9").encode("latin-1"),
+        json.dumps({"identifier": "a"}).encode(),
+        json.dumps([entry("a"), {"identifier": "broken"}]).encode(),
+        json.dumps([entry("a")]).encode() + b" garbage",
+        b"[" + json.dumps(entry("a")).encode() + b",]",
+        b"[" + json.dumps(entry("a")).encode() + b" " + json.dumps(entry("b")).encode() + b"]",
+    ],
+    ids=["not-utf8", "not-a-list", "broken-element", "trailing-data", "trailing-comma", "missing-comma"],
+)
+async def test_body_that_is_not_a_good_catalog_raises_parse_failed_and_leaves_no_file(
+    server: Any, manager: ManifestManager, body: bytes
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.body = body
+    with pytest.raises(ManifestDataParseFailed):
+        await manager._fetch_manifest_data(server.url)
+    assert not list(Path(ManifestManager._manager.config_folder).glob("catalog-*"))
+
+
+@pytest.mark.parametrize("chunk", [1, 3, 7, 64, 1000])
+def test_scan_finds_every_element_with_its_bytes_whatever_the_chunk_size(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, chunk: int
+) -> None:
+    monkeypatch.setattr(manifest_module, "SCAN_CHUNK", chunk)
+    catalog = [readme_entry(f"e{i}", "caf\u00e9 \U0001f600 " * i) for i in range(5)]
+    raw = json.dumps(catalog, ensure_ascii=False, indent=1).encode()
+    path = tmp_path / "c.json"
+    path.write_bytes(raw)
+    with path.open("rb") as f:
+        entries, spans, digest = ManifestManager._scan(f)
+    assert [item.identifier for item in entries] == [f"e{i}" for i in range(5)]
+    assert [json.loads(raw[start : start + length]) for start, length in spans] == catalog
+    assert digest == hashlib.sha256(raw).hexdigest()
+
+
+async def test_etag_is_not_trusted_for_a_body_it_does_not_belong_to(server: Any, manager: ManifestManager) -> None:
+    path = await warm_disk_copy(server, manager)
+    path.write_text(json.dumps([entry("other")]))  # replaced without its etag file, like a crash between the two writes
+    server.release.set()
+    await manager._fetch_manifest_data(server.url)
+    await wait_for_refresh(manager)
+    assert server.if_none_match == [None]
+
+
+async def test_element_rewritten_in_place_is_an_error_not_the_readme_of_another_extension(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a"), readme_entry("b", "readme b")]
+    await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    path.write_bytes(path.read_bytes().replace(b'"b"', b'"c"').replace(b"readme b", b"readme c"))
+
+    with pytest.raises(ManifestDataParseFailed):
+        await manager.fetch_extension_version("b", "v1", readme=True)
+
+
+def test_scan_of_a_long_element_reads_the_file_in_few_steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(manifest_module, "SCAN_CHUNK", 16)
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps([readme_entry("a", "x" * 100_000)]))
+    with path.open("rb") as f:
+        reads: List[int] = []
+
+        class CountingFile:
+            def read(self, size: int) -> bytes:
+                reads.append(size)
+                return f.read(size)
+
+        ManifestManager._scan(CountingFile())  # type: ignore[arg-type]
+    assert len(reads) < 40
+
+
+async def test_catalog_that_could_not_be_stored_still_lists_but_has_no_readme_to_read(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a")]
+    monkeypatch.setattr(os, "fsync", lambda *_a: (_ for _ in ()).throw(OSError(30, "Read-only file system")))
+    assert [item.identifier for item in await manager.fetch_consolidated(readme=False)] == ["a"]
+    assert "Read-only" in (manager._refresh_errors[server.url])
+    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
+        await manager.fetch_consolidated(readme=True)
+
+
+async def test_disk_that_refuses_the_download_is_a_fetch_error_with_the_reason(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    add_row(server.url)
+
+    def refuse(_temp: Path) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(ManifestManager, "_open_temp", staticmethod(refuse))
+    with pytest.raises(ManifestDataFetchFailed, match="No space left"):
+        await manager._fetch_manifest_data(server.url)
+    assert not list(Path(ManifestManager._manager.config_folder).glob("catalog-*"))
+
+
+async def test_listing_after_a_file_replace_indexes_the_new_file_once(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    names = [f"e{i}" for i in range(30)]
+    server.catalog = [readme_entry(name, f"old {name}") for name in names]
+    await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    replacement = path.with_suffix(".replacement")
+    replacement.write_text(json.dumps([readme_entry(name, f"new {name}") for name in reversed(names)]))
+    os.replace(replacement, path)
+    scans: List[int] = []
+    original = ManifestManager._scan
+    monkeypatch.setattr(
+        ManifestManager, "_scan", staticmethod(lambda source: scans.append(1) or original(source))  # type: ignore
+    )
+
+    listing = await manager.fetch_consolidated(readme=True)
+    assert [readme_of(listing, name) for name in names] == [f"new {name}" for name in names]
+    assert len(scans) == 1
+
+
+async def test_source_with_a_failed_readme_read_reports_the_reason(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    row = add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a")]
+    await manager._fetch_manifest_data(server.url)
+    ManifestManager._catalog_path(server.url).unlink()
+
+    manifest = (await manager.fetch(fetch_data=True))[0]
+    assert manifest.data is None
+    assert manifest.error is not None and "Unable to read catalog copy" in manifest.error
+    assert manager._source_errors[row.identifier] == manifest.error
+
+
+async def test_entries_of_two_generations_of_the_file_are_all_read(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "old a"), readme_entry("b", "old b")]
+    old = await manager._fetch_manifest_data(server.url)
+    path = ManifestManager._catalog_path(server.url)
+    replacement = path.with_suffix(".replacement")
+    replacement.write_text(json.dumps([readme_entry("a", "new a"), readme_entry("b", "new b")]))
+    os.replace(replacement, path)
+    new = ManifestManager._read_disk_copy(server.url)
+    assert new is not None
+
+    full = await manager._with_readmes([new.data[0], old[1]])
+    assert [readme_of(full, name) for name in "ab"] == ["new a", "new b"]
+
+
+async def test_removed_source_takes_the_etag_file_with_its_copy(server: Any, manager: ManifestManager) -> None:
+    await warm_disk_copy(server, manager)
+    assert ManifestManager._etag_path(server.url).exists()
+    ManifestManager._settings.manifests.clear()
+    ManifestManager._forget_unused_catalog(server.url)
+    assert not list(Path(ManifestManager._manager.config_folder).glob("catalog-*"))
