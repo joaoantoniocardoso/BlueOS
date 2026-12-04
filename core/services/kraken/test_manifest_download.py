@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import time
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
@@ -26,7 +27,7 @@ for module_name in _saved:
 from manifest import manifest as manifest_module  # noqa: E402
 from manifest.exceptions import ManifestBackendOffline, ManifestDataParseFailed  # noqa: E402
 from manifest.manifest import MANIFEST_DOWNLOAD_TIMEOUT, ManifestManager  # noqa: E402
-from manifest.models import ManifestSource, UpdateManifestSource  # noqa: E402
+from manifest.models import ManifestData, ManifestSource, UpdateManifestSource  # noqa: E402
 from settings import ManifestSettings  # noqa: E402
 
 for module_name, module in _saved.items():
@@ -778,3 +779,111 @@ async def test_failed_check_mark_of_an_unchanged_body_makes_the_next_refresh_wri
         await manager._fetch_manifest_data(server.url)
         await wait_for_refresh(manager)
     assert path.exists()
+
+
+WIDE_README = "# \U0001F30A wave\n" * 100_000  # one wide character makes Python keep 4 bytes for every character
+
+
+def version_with_readme(readme: Optional[str]) -> Dict[str, Any]:
+    version: Dict[str, Any] = {"type": "tool", "images": [], "authors": [], "filter_tags": [], "extra_links": {}}
+    if readme is not None:
+        version["readme"] = readme
+    return version
+
+
+def readme_catalog(copies: int = 3) -> List[Dict[str, Any]]:
+    versions = {"1.0.0": version_with_readme("# Plain"), "1.1.0": version_with_readme("")}
+    versions["1.2.0"] = version_with_readme(None)
+    versions.update({f"2.{index}.0": version_with_readme(WIDE_README) for index in range(copies)})
+    return [
+        {**entry("ext"), "versions": versions},
+        {**entry("other"), "versions": {"1.0.0": version_with_readme("# 2")}},
+    ]
+
+
+def dumped(entries: List[Any]) -> List[Dict[str, Any]]:
+    return [item.dict() for item in entries]
+
+
+@pytest.mark.parametrize("from_disk", [False, True])
+async def test_cached_catalog_holds_no_readme_text(server: Any, manager: ManifestManager, from_disk: bool) -> None:
+    server.release.set()
+    server.catalog = readme_catalog()
+    add_row(server.url)
+    if from_disk:
+        await manager._fetch_manifest_data(server.url)
+        ManifestManager._memory.clear()  # type: ignore[attr-defined]
+    data = await manager._fetch_manifest_data(server.url)
+    assert [version.readme for item in data for version in item.versions.values()] == [None] * 7
+
+
+async def test_every_listing_still_returns_the_readme_text_unchanged(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = readme_catalog()
+    add_row(server.url)
+    expected = dumped(ManifestData.parse_obj(server.catalog).__root__)
+
+    assert dumped(await manager.fetch_consolidated()) == expected
+    assert dumped((await manager.fetch(fetch_data=True, enabled=True))[0].data or []) == expected
+    assert dumped((await manager.fetch_by_identifier("row", fetch_data=True)).data or []) == expected
+
+
+async def test_readme_of_one_version_is_returned_only_when_asked(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = readme_catalog()
+    add_row(server.url)
+
+    async def readme(tag: str, asked: bool) -> Optional[str]:
+        return (await manager.fetch_extension_version("ext", tag, readme=asked)).readme  # type: ignore[union-attr]
+
+    assert await readme("1.0.0", True) == "# Plain"
+    assert await readme("1.1.0", True) == ""
+    assert await readme("1.2.0", True) is None
+    assert await readme("2.1.0", True) == WIDE_README
+    assert await readme("2.1.0", False) is None
+
+
+async def test_readme_less_listing_has_no_text_and_keeps_the_cache_whole(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = readme_catalog()
+    add_row(server.url)
+
+    plain = await manager.fetch_consolidated(readme=False)
+    assert [version.readme for item in plain for version in item.versions.values()] == [None] * 7
+    assert dumped(await manager.fetch_consolidated()) == dumped(ManifestData.parse_obj(server.catalog).__root__)
+
+
+async def test_cached_readmes_use_a_small_part_of_the_text_size(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = readme_catalog(copies=20)
+    add_row(server.url)
+    await manager._fetch_manifest_data(server.url)
+    ManifestManager._memory.clear()  # type: ignore[attr-defined]
+
+    tracemalloc.start()
+    try:
+        data = await manager._fetch_manifest_data(server.url)
+        kept, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert data
+    assert kept < 5_000_000  # the text alone is 20 copies of 1.6 MB wide characters
+
+
+async def test_readme_with_a_lone_surrogate_does_not_fail_the_catalog(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = [{**entry("ext"), "versions": {"1.0.0": version_with_readme("bad \ud800 text")}}]
+    add_row(server.url)
+    version = await manager.fetch_extension_version("ext", "1.0.0", readme=True)
+    assert version is not None and version.readme == "bad \ud800 text"
+
+
+async def test_equal_readmes_share_one_compressed_blob(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    server.catalog = readme_catalog()
+    add_row(server.url)
+    data = await manager._fetch_manifest_data(server.url)
+    blobs = [
+        version._readme_z for version in data[0].versions.values() if version._readme_z is not None
+    ]  # pylint: disable=protected-access
+    assert len(blobs) == 5 and len({id(blob) for blob in blobs}) == 3  # "# Plain", "" and the three equal wide ones

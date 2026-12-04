@@ -1,8 +1,9 @@
 import platform as sys_platform
+import zlib
 from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, PrivateAttr, validator
 
 # Manifest data source models
 
@@ -91,6 +92,24 @@ class ExtensionVersion(BaseModel):
     requirements: Optional[str] = None
     company: Optional[Company] = None
     permissions: Optional[Dict[str, Any]] = None
+    # Held in the cache instead of `readme`, because a readme with one wide character costs 4 bytes per character
+    _readme_z: Optional[bytes] = PrivateAttr(default=None)
+
+    def compact(self, blobs: Dict[str, bytes]) -> "ExtensionVersion":
+        """Returns a copy that keeps the readme compressed. Equal readmes share one blob through `blobs`"""
+        if self.readme is None:
+            return self
+        if self.readme not in blobs:
+            # surrogatepass: a JSON body may hold a lone surrogate, and it must not fail the whole catalog
+            blobs[self.readme] = zlib.compress(self.readme.encode(errors="surrogatepass"))
+        version = self.copy(update={"readme": None})
+        version._readme_z = blobs[self.readme]  # pylint: disable=protected-access
+        return version
+
+    def with_readme(self) -> "ExtensionVersion":
+        if self._readme_z is None:
+            return self
+        return self.copy(update={"readme": zlib.decompress(self._readme_z).decode(errors="surrogatepass")})
 
 
 class RepoInfo(BaseModel):
@@ -113,11 +132,17 @@ class ExtensionMetadata(BaseModel):
 class RepositoryEntry(ExtensionMetadata):
     versions: Dict[str, ExtensionVersion] = Field(default_factory=dict)
 
-    def without_readme(self) -> "RepositoryEntry":
-        # Never mutate: entries come from the cached manifest.
-        return self.copy(
-            update={"versions": {tag: version.copy(update={"readme": None}) for tag, version in self.versions.items()}}
-        )
+    def compact(self, blobs: Dict[str, bytes]) -> "RepositoryEntry":
+        # Never mutate: the parsed entry may be shared.
+        return self.copy(update={"versions": {tag: version.compact(blobs) for tag, version in self.versions.items()}})
+
+    def with_readme(self) -> "RepositoryEntry":
+        return self.copy(update={"versions": {tag: version.with_readme() for tag, version in self.versions.items()}})
+
+
+def compact_readmes(entries: List[RepositoryEntry]) -> List[RepositoryEntry]:
+    blobs: Dict[str, bytes] = {}
+    return [entry.compact(blobs) for entry in entries]
 
 
 # Local Manifest models

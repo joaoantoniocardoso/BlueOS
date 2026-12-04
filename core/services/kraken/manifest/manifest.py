@@ -31,6 +31,7 @@ from manifest.models import (
     ManifestSource,
     RepositoryEntry,
     UpdateManifestSource,
+    compact_readmes,
 )
 from settings import ManifestSettings, SettingsV2
 
@@ -136,7 +137,7 @@ class ManifestManager:
         try:
             text = path.read_text()
             stored = json.loads(text)
-            data = ManifestData.parse_obj(stored["data"]).__root__
+            data = compact_readmes(ManifestData.parse_obj(stored["data"]).__root__)
             return CatalogEntry(data, stored["etag"], 0.0, path.stat().st_mtime, cls._digest(text))
         except Exception as e:
             logger.warning(f"Ignoring unreadable catalog copy {path} of {url}, downloading it again: {e!r}")
@@ -312,7 +313,10 @@ class ManifestManager:
                         await resp.read()  # a stalled body times out here, outside the parse try
                         try:
                             payload = await resp.json(content_type=None)
-                            return ManifestData.parse_obj(payload).__root__, resp.headers.get("ETag"), payload
+                            parsed = await asyncio.to_thread(
+                                lambda: compact_readmes(ManifestData.parse_obj(payload).__root__)
+                            )
+                            return parsed, resp.headers.get("ETag"), payload
                         except Exception as e:
                             raise ManifestDataParseFailed(f"Failed to parse manifest data from {url}") from e
                 except aiohttp.InvalidURL as e:
@@ -326,7 +330,7 @@ class ManifestManager:
             raise ManifestBackendOffline("Unable to fetch manifest, backend is offline") from e
 
     async def _fetch_manifest(
-        self, settings: ManifestSettings, fetch_data: bool = True, validate: bool = False
+        self, settings: ManifestSettings, fetch_data: bool = True, validate: bool = False, readme: bool = True
     ) -> Manifest:
         manifest = Manifest(
             identifier=settings.identifier,
@@ -351,17 +355,19 @@ class ManifestManager:
                 raise
             self._source_errors.pop(settings.identifier, None)
             manifest.error = self._refresh_errors.get(settings.url)
+            if readme and manifest.data is not None:
+                manifest.data = [item.with_readme() for item in manifest.data]
 
         return manifest
 
-    async def fetch(self, fetch_data: bool, enabled: bool = False) -> List[Manifest]:
+    async def fetch(self, fetch_data: bool, enabled: bool = False, readme: bool = True) -> List[Manifest]:
         settings: List[ManifestSettings] = self._get_settings()
 
         if enabled:
             settings = [source for source in settings if source.enabled]
 
         results = await asyncio.gather(
-            *[self._fetch_manifest(source, fetch_data) for source in settings],
+            *[self._fetch_manifest(source, fetch_data, readme=readme) for source in settings],
             return_exceptions=True,
         )
 
@@ -376,13 +382,14 @@ class ManifestManager:
                 manifests.append(cast(Manifest, result))
         return manifests
 
-    async def fetch_by_identifier(self, identifier: str, fetch_data: bool) -> Manifest:
+    async def fetch_by_identifier(self, identifier: str, fetch_data: bool, readme: bool = True) -> Manifest:
         settings = self._get_settings_by_identifier(identifier)
 
-        return await self._fetch_manifest(settings, fetch_data)
+        return await self._fetch_manifest(settings, fetch_data, readme=readme)
 
-    async def fetch_consolidated(self) -> List[RepositoryEntry]:
-        manifests = await self.fetch(fetch_data=True, enabled=True)
+    async def fetch_consolidated(self, readme: bool = True) -> List[RepositoryEntry]:
+        # The cache keeps readmes compressed, and listings that do not return them never expand them.
+        manifests = await self.fetch(fetch_data=True, enabled=True, readme=False)
 
         consolidated = []
         seen_identifiers: Set[str] = set()
@@ -392,7 +399,7 @@ class ManifestManager:
                 consolidated.extend(new_entries)
                 seen_identifiers.update(entry.identifier for entry in new_entries)
 
-        return consolidated
+        return [entry.with_readme() for entry in consolidated] if readme else consolidated
 
     def _raise_in_default_source(self, identifier: str) -> None:
         default_identifiers = [source["identifier"] for source in DEFAULT_MANIFESTS]
@@ -452,7 +459,7 @@ class ManifestManager:
         manifest.enabled = source.enabled if source.enabled is not None else manifest.enabled
 
         if validate_url:
-            await self._fetch_manifest(manifest, validate=True)
+            await self._fetch_manifest(manifest, validate=True, readme=False)
 
         self._manager.save()
         if manifest.url != old_url:
@@ -510,9 +517,9 @@ class ManifestManager:
         manifest = []
         if manifest_id is None:
             # Only fetch enabled sources already sorted by priority
-            manifest = await self.fetch_consolidated()
+            manifest = await self.fetch_consolidated(readme=False)
         else:
-            manifest = (await self.fetch_by_identifier(manifest_id, fetch_data=True)).data or []
+            manifest = (await self.fetch_by_identifier(manifest_id, fetch_data=True, readme=False)).data or []
 
         return next((ext for ext in manifest if ext.identifier == extension_id), None)
 
@@ -551,13 +558,16 @@ class ManifestManager:
 
         return ext.versions.get(versions[0]) if versions else None
 
-    async def fetch_extension_version(self, extension_id: str, tag: str) -> Optional[ExtensionVersion]:
+    async def fetch_extension_version(
+        self, extension_id: str, tag: str, readme: bool = False
+    ) -> Optional[ExtensionVersion]:
         ext = await self.fetch_extension(extension_id)
         if not ext:
             return None
 
-        return (
+        version = (
             ext.versions.get(tag)
             or ext.versions.get(f"v{tag}")
             or (ext.versions.get(tag[1:]) if tag.startswith("v") else None)
         )
+        return version.with_readme() if version and readme else version
