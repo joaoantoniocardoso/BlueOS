@@ -1,8 +1,11 @@
 import platform as sys_platform
 from enum import StrEnum
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field, PrivateAttr, validator
+
+if TYPE_CHECKING:
+    from manifest.catalog_file import CatalogFile
 
 # Manifest data source models
 
@@ -113,7 +116,7 @@ class ExtensionMetadata(BaseModel):
 class RepositoryEntry(ExtensionMetadata):
     versions: Dict[str, ExtensionVersion] = Field(default_factory=dict)
     # Where the full element, with its readmes, sits in the catalog file on the disk. Set by the manifest manager.
-    _origin: Optional[Any] = PrivateAttr(default=None)
+    _origin: Optional[Tuple["CatalogFile", int]] = PrivateAttr(default=None)
 
     def without_readme(self) -> "RepositoryEntry":
         # Never mutate: entries come from the cached manifest.
