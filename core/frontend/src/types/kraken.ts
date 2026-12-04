@@ -100,6 +100,7 @@ export interface RunningContainer {
     image: string
     imageId: string
     status: string
+    uptime_seconds?: number
 }
 
 export interface ManifestSource {
