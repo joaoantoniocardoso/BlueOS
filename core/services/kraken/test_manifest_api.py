@@ -78,11 +78,10 @@ async def test_consolidated_keeps_readme_by_default() -> None:
     assert versions["1.0.0"].readme == "# Hello"
 
 
-async def test_consolidated_can_omit_readme_without_mutating_cache(entries: List[RepositoryEntry]) -> None:
-    versions = (await manifest_api.fetch_consolidated(readme=False))[0].versions
-    assert all(version.readme is None for version in versions.values())
-    assert versions["1.0.0"].docs == "http://docs"
-    assert entries[0].versions["1.0.0"].readme == "# Hello"
+@pytest.mark.parametrize("asked", [True, False])
+async def test_consolidated_asks_the_manager_for_the_readme_only_when_wanted(asked: bool) -> None:
+    await manifest_api.fetch_consolidated(readme=asked)
+    manifest_api.manifest_manager.fetch_consolidated.assert_awaited_once_with(asked)
 
 
 @pytest.mark.parametrize("tag,readme", [("1.0.0", "# Hello"), ("1.1.0", "# Newer")])
