@@ -366,6 +366,20 @@ class ManifestManager:
 
         return manifest
 
+    async def refresh(self) -> None:
+        """Download every enabled source again, bypassing the cache. A source that fails keeps its cached data."""
+        sources = [source for source in self._get_settings() if source.enabled]
+        results = await asyncio.gather(
+            *[self._fetch_manifest(source, force=True) for source in sources], return_exceptions=True
+        )
+        first_failure: Optional[BaseException] = None
+        for source, result in zip(sources, results):
+            if isinstance(result, BaseException):
+                logger.warning(f"Unable to refresh manifest source {source.identifier} ({source.url}): {result}")
+                first_failure = first_failure or result
+        if first_failure:
+            raise first_failure
+
     async def fetch(self, fetch_data: bool, enabled: bool = False) -> List[Manifest]:
         settings: List[ManifestSettings] = self._get_settings()
 
