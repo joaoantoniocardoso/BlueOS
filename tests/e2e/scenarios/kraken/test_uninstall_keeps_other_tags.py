@@ -1,4 +1,5 @@
 import json
+import urllib.request
 from collections.abc import Iterator
 
 import pytest
@@ -25,6 +26,18 @@ def build_image(target: Target, base: str, reference: str, label: str) -> None:
     target.shell(f"printf 'FROM {base}\\nLABEL sil={label}\\n' | sudo docker build -q -t {reference} -")
 
 
+def install_extension(blueos: BlueOS, body: dict[str, str | bool]) -> None:
+    # The install answers with a stream, and the last line is a warning when the pull failed. It is not one JSON value
+    install = urllib.request.Request(
+        f"{blueos.base_url}/kraken/v2.0/extension/",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(install, timeout=120) as response:
+        response.read()
+
+
 def require_containers(target: Target, present: bool) -> list[str]:
     containers = target.shell(f"sudo docker ps -a --filter name={CONTAINER_PREFIX} --format '{{{{.Names}}}}'").split()
     if bool(containers) != present:
@@ -39,9 +52,8 @@ def extension_with_moved_tag_fixture(blueos: BlueOS, target: Target) -> Iterator
     build_image(target, core_image, f"{REPOSITORY}:installed", "original")
     target.shell(f"sudo docker tag {REPOSITORY}:installed {REPOSITORY}:{SHARED_TAG}")
     # The pull fails because the repository does not exist, but the image is already local, so the install holds
-    request(
-        "POST",
-        f"{blueos.base_url}/kraken/v2.0/extension/",
+    install_extension(
+        blueos,
         {
             "identifier": IDENTIFIER,
             "name": "Shared image",
