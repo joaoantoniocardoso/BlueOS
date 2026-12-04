@@ -34,7 +34,7 @@ from extension.exceptions import (
     ExtensionPullFailed,
     IncompatibleExtension,
 )
-from extension.models import ExtensionSource
+from extension.models import ExtensionSource, PullPolicy
 from harbor import ContainerManager, DockerCtx, docker_timeout
 from harbor.exceptions import ContainerNotFound
 from manifest import ManifestManager
@@ -359,10 +359,14 @@ class Extension:
             logger.warning(f"Could not remove old tags of extension {self.identifier}: {reason}")
             raise ExtensionCleanupFailed(f"Installed, but could not remove old tags: {reason}")
 
-    async def install(self, clear_remaining_tags: bool = True, pull: bool = True) -> AsyncGenerator[bytes, None]:
-        logger.info(f"Installing extension {self.identifier}:{self.tag}")
+    async def install(
+        self, clear_remaining_tags: bool = True, pull: Optional[PullPolicy] = None
+    ) -> AsyncGenerator[bytes, None]:
+        # A tag may have moved, so only a digest (exact content) allows reusing what is local by default
+        pull = pull or (PullPolicy.IF_MISSING if self.digest else PullPolicy.ALWAYS)
+        logger.info(f"Installing extension {self.identifier}:{self.tag} (pull: {pull.value})")
 
-        if not pull:
+        if pull == PullPolicy.NEVER:
             async with docker_timeout(), DockerCtx() as client:
                 if await self._local_image_id(client, exact=True) is None:
                     raise ExtensionPullFailed(f"Image {self.source.docker}:{self.tag} is not available locally")
@@ -382,7 +386,11 @@ class Extension:
 
             async with docker_timeout(), DockerCtx() as client:
                 # A local digest image is the exact content, so only a tag-only install needs the registry
-                is_local = not pull or bool(self.digest) and await self._local_image_id(client, exact=True) is not None
+                is_local = pull == PullPolicy.NEVER or (
+                    pull == PullPolicy.IF_MISSING
+                    and bool(self.digest)
+                    and await self._local_image_id(client, exact=True) is not None
+                )
             if not is_local:
                 async for line in idle_timeout(
                     self._pull_docker_image(self._prepare_docker_auth()), PULL_IDLE_TIMEOUT_SECONDS
@@ -390,11 +398,12 @@ class Extension:
                     yield line
         except Exception as error:
             # In case of some external installs kraken shouldn't try to install it again so we remove from settings
-            if await self._can_use_local_image(running_ext, sibling_image_id):
+            if pull == PullPolicy.IF_MISSING and await self._can_use_local_image(running_ext, sibling_image_id):
                 logger.warning(
                     f"Pull failed but image {self.identifier}:{self.tag} is available locally, "
                     f"keeping other tags: {error}"
                 )
+                yield json.dumps({"warning": f"Pull failed, using the local image: {error}"}).encode("utf-8")
                 return
             await self._rollback_failed_install(running_ext, prior_settings)
             raise ExtensionPullFailed(f"Failed to pull extension {self.identifier}:{self.tag}: {error}") from error
