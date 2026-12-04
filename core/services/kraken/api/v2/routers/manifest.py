@@ -2,9 +2,10 @@ from functools import wraps
 from typing import Any, Callable, Tuple
 
 from commonwealth.utils.apis import GenericErrorHandlingRoute
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from fastapi_versioning import versioned_api_route
+from loguru import logger
 
 from manifest import ManifestManager
 from manifest.exceptions import (
@@ -19,6 +20,7 @@ from manifest.exceptions import (
 from manifest.models import (
     ConsolidatedEntry,
     Manifest,
+    ManifestDownload,
     ManifestSource,
     UpdateManifestSource,
 )
@@ -86,7 +88,7 @@ async def fetch_by_identifier(identifier: str, data: bool = True) -> Manifest:
 
 @manifest_router_v2.get("/consolidated", status_code=status.HTTP_200_OK)
 @manifest_to_http_exception
-async def fetch_consolidated(readme: bool = True) -> list[ConsolidatedEntry]:
+async def fetch_consolidated(request: Request, readme: bool = True) -> list[ConsolidatedEntry]:
     """
     List a consolidation of all repository entries from all manifest sources merged by its sorted priority, if a
     repository entry is duplicated, the one with the highest priority will be kept and the other repos are listed in
@@ -94,6 +96,10 @@ async def fetch_consolidated(readme: bool = True) -> list[ConsolidatedEntry]:
     links.
     """
     entries = await manifest_manager.fetch_consolidated()
+    # Building the answer of a full catalog takes seconds of the event loop, and nobody reads it after a timeout
+    if await request.is_disconnected():
+        logger.info("The client of the consolidated catalog left, so its answer is not built")
+        return []
     return entries if readme else [entry.without_readme() for entry in entries]
 
 
@@ -111,6 +117,17 @@ async def fetch_consolidated_readme(extension_identifier: str, tag: str) -> str:
     if not version:
         raise ExtensionEntryNotFound(f"Version {tag} of extension {extension_identifier} not found")
     return version.readme or ""
+
+
+@manifest_router_v2.get("/downloads", status_code=status.HTTP_200_OK)
+@manifest_to_http_exception
+async def fetch_downloads() -> list[ManifestDownload]:
+    """
+    List the catalog downloads running now that a call waits for, with the bytes received so far (0 before the body
+    starts). A refresh in the background of a catalog copy is not listed. A client that waits for a slow catalog can
+    use it to see that the download goes on and when it ends.
+    """
+    return manifest_manager.downloads()
 
 
 @manifest_router_v2.get("/tags/{manifest_identifier}/{extension_identifier}/", status_code=status.HTTP_200_OK)

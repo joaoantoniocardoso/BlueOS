@@ -225,7 +225,7 @@
         <SpinningLogo
           v-if="manifest_is_loading"
           size="200"
-          :subtitle="t`Fetching extension Manifest`"
+          :subtitle="downloaded_size ? t`Downloading catalog: ${downloaded_size}` : t`Fetching extension Manifest`"
         />
         <div v-else>
           <v-icon
@@ -286,6 +286,7 @@ import { getLatestVersion } from '@/components/kraken/Utils'
 import helper from '@/store/helper'
 import { InternetConnectionState } from '@/types/helper'
 import { ExtensionData, InstalledExtensionData } from '@/types/kraken'
+import { prettifySize } from '@/utils/helper_functions'
 
 enum AvailableSorts {
   Popularity = 'Popularity',
@@ -311,6 +312,11 @@ export default Vue.extend({
       required: false,
       default: undefined,
     },
+    downloadedBytes: {
+      type: Number,
+      required: false,
+      default: undefined,
+    },
   },
   data() {
     return {
@@ -326,6 +332,9 @@ export default Vue.extend({
   computed: {
     installed_extensions(): InstalledExtensionData[] {
       return Object.values(this.installedExtensions ?? {})
+    },
+    downloaded_size(): string | undefined {
+      return this.downloadedBytes ? prettifySize(this.downloadedBytes / 1024) : undefined
     },
     manifest_is_loading(): boolean {
       return this.manifest === undefined

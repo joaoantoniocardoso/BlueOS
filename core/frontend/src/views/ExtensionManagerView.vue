@@ -317,6 +317,7 @@
       v-show="is_back_alley_tab"
       :manifest="manifest"
       :installed-extensions="installed_extensions"
+      :downloaded-bytes="manifest_downloaded_bytes"
       @clicked="showModal"
       @update="update"
       @show-conflicts="browseSources"
@@ -540,6 +541,8 @@ export default Vue.extend({
       selected_extension: null as (null | ExtensionData),
       running_containers: [] as RunningContainer[],
       manifest: undefined as undefined | string | ExtensionData[],
+      manifest_downloaded_bytes: undefined as undefined | number,
+      manifest_abort_controller: null as null | AbortController,
       dockers_fetch_done: false,
       dockers_fetch_failed: false,
       show_pull_output: false,
@@ -702,6 +705,9 @@ export default Vue.extend({
     this.fetch_installed_ext_task.setAction(this.fetchInstalledExtensions)
     this.fetch_running_containers_task.setAction(this.fetchRunningContainers)
     this.fetch_containers_stats_task.setAction(this.fetchContainersStats)
+  },
+  beforeDestroy() {
+    this.manifest_abort_controller?.abort()
   },
   destroyed() {
     clearInterval(this.metrics_interval)
@@ -996,12 +1002,21 @@ export default Vue.extend({
       return this.getContainer(extension)?.name ?? null
     },
     async fetchManifest(): Promise<void> {
+      this.manifest_abort_controller?.abort()
+      const controller = new AbortController()
+      this.manifest_abort_controller = controller
       this.manifest = undefined
+      this.manifest_downloaded_bytes = undefined
 
       try {
-        this.manifest = await kraken.fetchConsolidatedManifests()
+        this.manifest = await kraken.fetchConsolidatedManifests({
+          onProgress: (bytes) => { this.manifest_downloaded_bytes = bytes },
+          signal: controller.signal,
+        })
       } catch (error) {
-        this.manifest = String(error)
+        if (!controller.signal.aborted) {
+          this.manifest = String(error)
+        }
       }
     },
     async fetchInstalledExtensions(): Promise<void> {
