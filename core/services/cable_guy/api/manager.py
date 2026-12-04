@@ -11,6 +11,7 @@ from socket import AddressFamily
 from typing import Any, Dict, List, Optional, Set, Tuple, cast
 
 import psutil
+from commonwealth.settings.exceptions import SettingsNotSaved
 from commonwealth.settings.manager import PydanticManager
 from commonwealth.utils.decorators import temporary_cache
 from commonwealth.utils.DHCPDiscovery import DHCPDiscoveryError, discover_dhcp_servers
@@ -75,7 +76,14 @@ class EthernetManager:
     def __init__(self) -> None:
         self._dhcp_servers: List[DHCPServerManager] = []
         # Make sure that default behavior changes will be persisted initially on the disk
-        self._manager.save()
+        self._save_at_start()
+
+    def _save_at_start(self) -> None:
+        try:
+            self._manager.save()
+        except SettingsNotSaved as error:
+            # The defaults stay in memory, so the stored file is not overwritten. Later changes raise the same error
+            logger.warning(f"Running with the default settings: {error}")
 
     async def initialize(self) -> None:
         self.network_handler = await NetworkHandlerDetector().getHandler()
@@ -88,7 +96,7 @@ class EthernetManager:
                 dropped_unmanaged = True
         if dropped_unmanaged:
             logger.warning("Dropped unmanaged saved routes so they are not reapplied on ethernet.")
-            self.save()
+            self._save_at_start()
         for item in self._settings.content:
             logger.info(f"Loading following configuration: {item}.")
             try:

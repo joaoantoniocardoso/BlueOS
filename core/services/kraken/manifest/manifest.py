@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, cast
 import aiohttp
 import semver
 from aiocache import cached
+from commonwealth.settings.exceptions import SettingsNotSaved
 from commonwealth.settings.manager import Manager
 from loguru import logger
 
@@ -93,7 +94,10 @@ class ManifestManager:
                         url=url,
                     )
                 )
-        cls._manager.save()
+        try:
+            cls._manager.save()
+        except SettingsNotSaved as error:
+            logger.warning(f"Running with the default manifests: {error}")
 
     @classmethod
     def instance(cls) -> "ManifestManager":
