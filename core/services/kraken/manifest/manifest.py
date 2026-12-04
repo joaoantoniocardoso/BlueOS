@@ -10,7 +10,7 @@ from aiocache import cached
 from commonwealth.settings.manager import Manager
 from loguru import logger
 
-from config import DEFAULT_MANIFESTS, SERVICE_NAME
+from config import DEFAULT_MANIFESTS
 from manifest.exceptions import (
     ExtensionSourceConflict,
     ManifestBackendOffline,
@@ -30,7 +30,7 @@ from manifest.models import (
     RepositoryEntry,
     UpdateManifestSource,
 )
-from settings import ManifestSettings, SettingsV2
+from settings import ManifestSettings, settings_manager
 
 MANIFEST_DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=30)
 
@@ -46,7 +46,7 @@ class ManifestManager:
     """
 
     _instance: Optional["ManifestManager"] = None
-    _manager: Manager = Manager(SERVICE_NAME, SettingsV2)
+    _manager: Manager = settings_manager
     _settings = _manager.settings
     _downloads: Dict[str, "asyncio.Task[List[RepositoryEntry]]"] = {}
     # Last load failure per source identifier, so listings without data can report it with no download
