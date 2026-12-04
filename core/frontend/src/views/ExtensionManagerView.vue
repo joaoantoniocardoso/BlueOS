@@ -103,6 +103,19 @@
                 </v-btn>
               </div>
               <v-alert
+                v-if="upload_warnings.length"
+                type="warning"
+                dense
+                class="mt-4"
+              >
+                <div
+                  v-for="warning in upload_warnings"
+                  :key="warning"
+                >
+                  {{ warning }}
+                </div>
+              </v-alert>
+              <v-alert
                 v-if="install_from_file_error"
                 type="error"
                 dense
@@ -549,6 +562,7 @@ export default Vue.extend({
       fab_menu: false,
       upload_temp_tag: null as null | string,
       upload_metadata: null as null | ExtensionUploadMetadata,
+      upload_warnings: [] as string[],
       upload_keep_alive_task: null as null | OneMoreTime,
       selected_tar_file: null as null | File,
       file_uploading: false,
@@ -794,6 +808,7 @@ export default Vue.extend({
       this.stopUploadKeepAlive()
       this.upload_temp_tag = null
       this.upload_metadata = null
+      this.upload_warnings = []
       this.install_from_file_upload_progress = 0
       this.install_from_file_install_progress = 0
       this.install_from_file_status_text = ''
@@ -841,6 +856,7 @@ export default Vue.extend({
         )
         this.upload_temp_tag = response.temp_tag
         this.upload_metadata = response.metadata
+        this.upload_warnings = response.warnings ?? []
         this.startUploadKeepAlive()
         this.setInstallFromFilePhase('ready')
       } catch (error) {
