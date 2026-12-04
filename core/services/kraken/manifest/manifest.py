@@ -268,10 +268,14 @@ class ManifestManager:
         # Find the row after the check: it can change or go away during it. Write only the fields the caller sent.
         # No await from here to the save.
         manifest = self._get_settings_by_identifier(identifier)
-        if source.name is not None:
-            manifest.name = source.name
-        if source.url is not None:
-            manifest.url = source.url
+        name = manifest.name if source.name is None else source.name
+        url = manifest.url if source.url is None else source.url
+        # Only a changed pair is checked: the row never matches itself then, and a row that already copies another
+        # one can still be enabled or disabled.
+        if (name, url) != (manifest.name, manifest.url):
+            self._raise_if_source_exists(ManifestSource(name=name, url=url, enabled=manifest.enabled))
+        manifest.name = name
+        manifest.url = url
         if source.enabled is not None:
             manifest.enabled = source.enabled
         self._source_errors.pop(identifier, None)
