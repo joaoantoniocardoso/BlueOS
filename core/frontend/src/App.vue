@@ -330,7 +330,7 @@
           class="build_info"
           @click="buildDateClick"
         >
-          {{ t`BlueOS Version:` }}
+          BlueOS Version (next-frontend test):
           <a
             target="_blank"
             rel="noopener noreferrer"
