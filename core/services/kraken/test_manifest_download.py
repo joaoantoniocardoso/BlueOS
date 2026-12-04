@@ -364,7 +364,7 @@ def downloaded_file(url: str, catalog: Any) -> Any:
     return temp, catalog_file.scan_file(temp)
 
 
-async def test_failed_write_keeps_old_copy_and_leaves_no_temp_file(
+async def test_failed_write_keeps_old_copy_and_keeps_the_new_body_readable(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch, warnings: List[str]
 ) -> None:
     path = await warm_disk_copy(server, manager)
@@ -374,13 +374,14 @@ async def test_failed_write_keeps_old_copy_and_leaves_no_temp_file(
         raise OSError("disk full")
 
     monkeypatch.setattr(os, "replace", failing_replace)
-    temp, scan = downloaded_file(server.url, [entry("new")])
+    temp, scan = downloaded_file(server.url, [readme_entry("new", "new readme")])
     error = ManifestManager._write_disk_copy(server.url, temp, 'W/"v2"', scan)
 
     assert error is not None and "disk full" in error
     assert path.read_text() == before
-    assert not list(path.parent.glob("*.tmp"))
+    assert list(path.parent.glob("*.tmp")) == [temp]
     assert any("disk full" in message for message in warnings)
+    assert readme_of(await manager._with_readmes(scan.entries), "new") == "new readme"
 
 
 async def test_download_survives_cancel_of_the_first_caller(server: Any, manager: ManifestManager) -> None:
@@ -598,11 +599,12 @@ def test_startup_sweep_removes_only_unused_catalog_files(monkeypatch: pytest.Mon
     assert sum(leftover.name in message for message in messages) == 1
 
 
-async def test_write_failure_is_reported_even_if_the_temp_file_cannot_be_removed(
+async def test_parse_failure_is_reported_even_if_the_temp_file_cannot_be_removed(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch, warnings: List[str]
 ) -> None:
     server.release.set()
-    row = add_row(server.url)
+    add_row(server.url)
+    server.body = b"not json"
     original_unlink = Path.unlink
 
     def read_only_unlink(self: Path, *args: Any, **kwargs: Any) -> None:
@@ -611,9 +613,8 @@ async def test_write_failure_is_reported_even_if_the_temp_file_cannot_be_removed
         original_unlink(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", read_only_unlink)
-    monkeypatch.setattr(os, "fsync", lambda *_a: (_ for _ in ()).throw(OSError(30, "Read-only file system")))
-    listed = await manager.fetch_by_identifier(row.identifier, True)
-    assert listed.data == [] and listed.error is not None and "Read-only" in listed.error
+    with pytest.raises(ManifestDataParseFailed):
+        await manager._fetch_manifest_data(server.url)
     assert any("remove temporary catalog file" in message for message in warnings)
 
 
@@ -984,17 +985,32 @@ def test_scan_of_a_long_element_reads_the_file_in_few_steps(monkeypatch: pytest.
     assert len(reads) < 40
 
 
-async def test_catalog_that_could_not_be_stored_still_lists_but_has_no_readme_to_read(
-    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("failing_step", ["fsync", "replace", "etag"])
+async def test_catalog_that_could_not_be_stored_still_lists_with_readmes_until_the_next_refresh_stores_it(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch, failing_step: str
 ) -> None:
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError(30, "Read-only file system")
+
     server.release.set()
     add_row(server.url)
     server.catalog = [readme_entry("a", "readme a")]
-    monkeypatch.setattr(os, "fsync", lambda *_a: (_ for _ in ()).throw(OSError(30, "Read-only file system")))
-    assert [item.identifier for item in await manager.fetch_consolidated(readme=False)] == ["a"]
-    assert "Read-only" in (manager._refresh_errors[server.url])
-    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
-        await manager.fetch_consolidated(readme=True)
+    with monkeypatch.context() as patch:
+        target = {"fsync": (os, "fsync"), "replace": (os, "replace"), "etag": (ManifestManager, "_write_etag")}
+        patch.setattr(*target[failing_step], refuse)
+        assert [item.identifier for item in await manager.fetch_consolidated(readme=False)] == ["a"]
+        assert "Read-only" in manager._refresh_errors[server.url]
+        assert readme_of(await manager.fetch_consolidated(readme=True), "a") == "readme a"
+
+    server.catalog = [readme_entry("a", "readme a2")]
+    ManifestManager._memory[server.url].expires = 0.0  # type: ignore[attr-defined]
+    await manager.fetch_consolidated(readme=False)
+    await wait_for_refresh(manager)
+    assert server.url not in manager._refresh_errors
+    assert readme_of(await manager.fetch_consolidated(readme=True), "a") == "readme a2"
+    folder = Path(ManifestManager._manager.config_folder)
+    assert not list(folder.glob("catalog-*.tmp"))
+    assert len(list(folder.glob("catalog-*.json"))) == 1 and len(list(folder.glob("catalog-*.etag"))) == 1
 
 
 async def test_disk_that_refuses_the_download_is_a_fetch_error_with_the_reason(
@@ -1231,15 +1247,28 @@ def entry_without_file() -> Any:
     return RepositoryEntry.parse_obj(entry("lost"))
 
 
-async def test_new_source_whose_copy_cannot_be_stored_is_not_added_when_its_readmes_are_streamed(
+def refuse_catalog_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A disk that refuses to sync the catalog files, while the settings still save"""
+    real_fsync = os.fsync
+
+    def fsync(descriptor: int) -> None:
+        if "catalog-" in os.readlink(f"/proc/self/fd/{descriptor}"):
+            raise OSError(30, "Read-only file system")
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+
+
+async def test_new_source_whose_copy_could_not_be_stored_is_added_with_a_readable_copy(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     server.release.set()
     server.catalog = [readme_entry("a", "readme a")]
-    monkeypatch.setattr(os, "fsync", lambda *_a: (_ for _ in ()).throw(OSError(30, "Read-only file system")))
-    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
-        await manager.add_source(ManifestSource(name="new", url=server.url, enabled=True), True, readme=False)
-    assert not ManifestManager._settings.manifests
+    refuse_catalog_fsync(monkeypatch)
+    created = await manager.add_source(ManifestSource(name="new", url=server.url, enabled=True), True, readme=False)
+    assert [item.identifier for item in created.data or []] == ["a"]
+    assert len(ManifestManager._settings.manifests) == 1
+    assert readme_of(await manager._with_readmes(created.data or []), "a") == "readme a"
 
 
 async def test_manifest_stream_that_ends_early_closes_the_file_at_once(server: Any, manager: ManifestManager) -> None:
@@ -1261,3 +1290,21 @@ async def test_manifest_stream_that_ends_early_closes_the_file_at_once(server: A
     finally:
         if gc_was_enabled:
             gc.enable()
+
+
+async def test_copy_kept_after_a_failed_store_goes_with_its_source_or_when_nothing_wants_it(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refuse_catalog_fsync(monkeypatch)
+    server.release.set()
+    server.catalog = [readme_entry("a", "readme a")]
+    folder = Path(ManifestManager._manager.config_folder)
+
+    row = add_row(server.url)
+    await manager._fetch_manifest_data(server.url)
+    assert len(list(folder.glob("catalog-*.tmp"))) == 1
+    await manager.remove_source.__wrapped__(manager, row.identifier)  # type: ignore[attr-defined]
+    assert not list(folder.glob("catalog-*"))
+
+    await manager._fetch_manifest_data(server.url)  # no source uses the URL: the refresh drops what it made
+    assert not list(folder.glob("catalog-*"))

@@ -222,24 +222,37 @@ class ManifestManager:
 
     @classmethod
     def _write_disk_copy(cls, url: str, temp: Path, etag: Optional[str], scan: catalog_file.Scan) -> Optional[str]:
-        """Moves the downloaded file in place of the copy and stores its etag.
+        """Moves the downloaded file in place of the copy and stores its etag. If a step fails, the body is still
+        complete, so the entries keep pointing at the file that holds it (the temporary file, if it was not moved)
+        and listings with readmes keep working until a refresh stores the copy.
         Returns why the copy could not be stored, or None"""
         path = cls._catalog_path(url)
+        copy, stat, error = temp, None, None
         try:
             descriptor = os.open(temp, os.O_RDONLY)
             try:
-                os.fsync(descriptor)
                 stat = os.fstat(descriptor)
+                os.fsync(descriptor)
             finally:
                 os.close(descriptor)
             os.replace(temp, path)
-            catalog_file.attach_origin(path, stat, scan)
+            copy = path
             cls._write_etag(url, etag, scan.digest)
         except Exception as e:
             logger.warning(f"Unable to store catalog copy {path} of {url}: {e!r}")
+            error = f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
+        if stat is None:
             cls._remove_temp(temp)
-            return f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
-        return None
+        else:
+            catalog_file.attach_origin(copy, stat, scan)
+        return error
+
+    @classmethod
+    def _drop_kept_copy(cls, entries: List[RepositoryEntry]) -> None:
+        """A copy that could not be moved in place stays as a temporary file. Removes it when it is replaced."""
+        origin = entries[0]._origin if entries else None  # pylint: disable=protected-access
+        if origin is not None and origin[0].path.suffix == ".tmp":
+            cls._remove_temp(origin[0].path)
 
     @classmethod
     def _touch_disk_copy(cls, url: str) -> Optional[str]:
@@ -271,6 +284,8 @@ class ManifestManager:
                     error = f"The catalog copy could not be saved to disk, so a restart needs the network: {e}"
             return stale.data, (None if error else scan.digest), error
         error = cls._write_disk_copy(url, temp, etag, scan)
+        if stale is not None:
+            cls._drop_kept_copy(stale.data)
         return scan.entries, (None if error else scan.digest), error
 
     async def _with_readmes(self, entries: List[RepositoryEntry]) -> List[RepositoryEntry]:
@@ -370,7 +385,9 @@ class ManifestManager:
         if any(source.url == url for source in cls._settings.manifests):
             return
         cls._generations[url] = cls._generations.get(url, 0) + 1
-        cls._memory.pop(url, None)
+        forgotten = cls._memory.pop(url, None)
+        if forgotten is not None:
+            cls._drop_kept_copy(forgotten.data)
         cls._refresh_errors.pop(url, None)
         cls._catalog_path(url).unlink(missing_ok=True)
         cls._etag_path(url).unlink(missing_ok=True)
@@ -444,6 +461,7 @@ class ManifestManager:
         if not self._is_wanted(url, generation, validate):
             # The source was removed or changed while we worked. If no source uses the URL now, the copy goes.
             self._forget_unused_catalog(url)
+            self._drop_kept_copy(data)
             return data
         if disk_error:
             self._refresh_errors[url] = disk_error
