@@ -28,7 +28,7 @@ _saved = {module_name: sys.modules.get(module_name) for module_name in ("config"
 for module_name in _saved:
     sys.modules.pop(module_name, None)
 
-from manifest import manifest as manifest_module  # noqa: E402
+from manifest import catalog_file, manifest as manifest_module  # noqa: E402
 from manifest.exceptions import (  # noqa: E402
     ManifestBackendOffline,
     ManifestDataFetchFailed,
@@ -361,7 +361,7 @@ def downloaded_file(url: str, catalog: Any) -> Any:
     """What the download step hands over: the temporary file and what was read from it"""
     temp = ManifestManager._temp_path(url)
     temp.write_text(json.dumps(catalog))
-    return temp, ManifestManager._scan_file(temp)
+    return temp, catalog_file.scan_file(temp)
 
 
 async def test_failed_write_keeps_old_copy_and_leaves_no_temp_file(
@@ -763,13 +763,13 @@ async def test_catalog_of_a_source_that_is_being_added_is_stored(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     threads: List[threading.Thread] = []
-    original = ManifestManager._scan
+    original = catalog_file.scan
 
     def recording_scan(source: Any) -> Any:
         threads.append(threading.current_thread())
         return original(source)
 
-    monkeypatch.setattr(ManifestManager, "_scan", staticmethod(recording_scan))
+    monkeypatch.setattr(catalog_file, "scan", (recording_scan))
     server.release.set()
     await manager.add_source(ManifestSource(name="new", url=server.url, enabled=True), validate_url=True)
     assert ManifestManager._catalog_path(server.url).exists()
@@ -933,13 +933,13 @@ async def test_body_that_is_not_a_good_catalog_raises_parse_failed_and_leaves_no
 def test_scan_finds_every_element_with_its_bytes_whatever_the_chunk_size(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, chunk: int
 ) -> None:
-    monkeypatch.setattr(manifest_module, "SCAN_CHUNK", chunk)
+    monkeypatch.setattr(catalog_file, "SCAN_CHUNK", chunk)
     catalog = [readme_entry(f"e{i}", "caf\u00e9 \U0001f600 " * i) for i in range(5)]
     raw = json.dumps(catalog, ensure_ascii=False, indent=1).encode()
     path = tmp_path / "c.json"
     path.write_bytes(raw)
     with path.open("rb") as f:
-        entries, spans, digest = ManifestManager._scan(f)
+        entries, spans, digest = catalog_file.scan(f)
     assert [item.identifier for item in entries] == [f"e{i}" for i in range(5)]
     assert [json.loads(raw[start : start + length]) for start, length in spans] == catalog
     assert digest == hashlib.sha256(raw).hexdigest()
@@ -969,7 +969,7 @@ async def test_element_rewritten_in_place_is_an_error_not_the_readme_of_another_
 
 
 def test_scan_of_a_long_element_reads_the_file_in_few_steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(manifest_module, "SCAN_CHUNK", 16)
+    monkeypatch.setattr(catalog_file, "SCAN_CHUNK", 16)
     path = tmp_path / "c.json"
     path.write_text(json.dumps([readme_entry("a", "x" * 100_000)]))
     with path.open("rb") as f:
@@ -980,7 +980,7 @@ def test_scan_of_a_long_element_reads_the_file_in_few_steps(monkeypatch: pytest.
                 reads.append(size)
                 return f.read(size)
 
-        ManifestManager._scan(CountingFile())  # type: ignore[arg-type]
+        catalog_file.scan(CountingFile())  # type: ignore[arg-type]
     assert len(reads) < 40
 
 
@@ -1025,10 +1025,8 @@ async def test_listing_after_a_file_replace_indexes_the_new_file_once(
     replacement.write_text(json.dumps([readme_entry(name, f"new {name}") for name in reversed(names)]))
     os.replace(replacement, path)
     scans: List[int] = []
-    original = ManifestManager._scan
-    monkeypatch.setattr(
-        ManifestManager, "_scan", staticmethod(lambda source: scans.append(1) or original(source))  # type: ignore
-    )
+    original = catalog_file.scan
+    monkeypatch.setattr(catalog_file, "scan", (lambda source: scans.append(1) or original(source)))  # type: ignore
 
     listing = await manager.fetch_consolidated(readme=True)
     assert [readme_of(listing, name) for name in names] == [f"new {name}" for name in names]
@@ -1171,9 +1169,9 @@ async def test_stream_that_ends_early_closes_the_file(
     server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     closed: List[bool] = []
-    original = manifest_module.ElementReader.close
+    original = catalog_file.ElementReader.close
     monkeypatch.setattr(
-        manifest_module.ElementReader, "close", lambda self: closed.append(True) or original(self)  # type: ignore
+        catalog_file.ElementReader, "close", lambda self: closed.append(True) or original(self)  # type: ignore
     )
     server.release.set()
     add_row(server.url)
@@ -1197,13 +1195,13 @@ async def test_stream_reads_the_file_off_the_event_loop(
     server.catalog = [readme_entry("a", "a"), readme_entry("b", "b")]
     entries = await manager._fetch_manifest_data(server.url)
     threads: List[threading.Thread] = []
-    original = ManifestManager._parse_element
+    original = catalog_file.parse_element
 
     def recording(item: Any, raw: bytes, path: Path) -> Any:
         threads.append(threading.current_thread())
         return original(item, raw, path)
 
-    monkeypatch.setattr(ManifestManager, "_parse_element", staticmethod(recording))
+    monkeypatch.setattr(catalog_file, "parse_element", recording)
     await collect(await manager.stream_entries(entries))
     assert len(threads) == 2 and all(thread is not threading.main_thread() for thread in threads)
 
