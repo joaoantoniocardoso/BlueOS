@@ -39,6 +39,13 @@ from harbor import ContainerManager, DockerCtx, docker_timeout
 from harbor.exceptions import ContainerNotFound
 from manifest import ManifestManager
 from manifest.models import ExtensionVersion
+from recovery import (
+    LABEL_IDENTIFIER,
+    LABEL_NAME,
+    LABEL_PERMISSIONS,
+    LABEL_USER_PERMISSIONS,
+    stamp_extension_labels,
+)
 from settings import ExtensionSettings, settings_manager
 from utils import has_enough_disk_space
 
@@ -47,6 +54,7 @@ TEMP_EXTENSION_KEEPALIVE_TTL_SECONDS = 10 * 60
 TEMP_EXTENSION_TAG_PREFIX = "temp-"
 TEMP_EXTENSION_TAG_PATTERN = re.compile(rf"^{TEMP_EXTENSION_TAG_PREFIX}[0-9a-f]{{8}}$")
 CONFIG_FINGERPRINT_LABEL = "blueos.config-fingerprint"
+IDENTITY_LABELS = (LABEL_IDENTIFIER, LABEL_NAME, LABEL_PERMISSIONS, LABEL_USER_PERMISSIONS)
 
 
 class Extension:
@@ -163,11 +171,16 @@ class Extension:
         digest of what was requested is the only thing that can be compared.
 
         The fingerprint's own label is excluded, so recomputing it from an
-        already-labelled config is idempotent. The image id is included
+        already-labelled config is idempotent. So are the identity labels, they
+        say what the container is, not how it is configured. The image id is included
         because a tag can be re-pulled onto a new digest.
         """
         comparable = {key: value for key, value in config.items() if key != "Labels"}
-        labels = {key: value for key, value in (config.get("Labels") or {}).items() if key != CONFIG_FINGERPRINT_LABEL}
+        labels = {
+            key: value
+            for key, value in (config.get("Labels") or {}).items()
+            if key != CONFIG_FINGERPRINT_LABEL and key not in IDENTITY_LABELS
+        }
         if labels:
             comparable["Labels"] = labels
 
@@ -197,6 +210,16 @@ class Extension:
         if current_labels.get(CONFIG_FINGERPRINT_LABEL) == fingerprint:
             return container
 
+        # Created before the fingerprint and identity labels existed, so its real configuration is unknown (settings
+        # may have been rebuilt by recovery): keep a container that runs the requested image instead of replacing it.
+        # With a fingerprint the mismatch is a real configuration change, so it falls through to the replacement
+        if (
+            CONFIG_FINGERPRINT_LABEL not in current_labels
+            and LABEL_IDENTIFIER not in current_labels
+            and container["Image"] == image_id
+        ):
+            return container
+
         if (container["State"] or {}).get("Running", False):
             await container.stop()
         await container.delete()
@@ -212,7 +235,9 @@ class Extension:
 
             # Docker answers 409 to a second removal of a container that is already being removed
             async with cls.container_lock(container_name), docker_timeout(), DockerCtx() as client:
-                container = await ContainerManager.get_raw_container_by_name(client, container_name)
+                container = await ContainerManager.get_raw_container_by_name(
+                    client, container_name, include_stopped=True
+                )
 
                 # The list entry may hold an image id, which would untag every other tag of the same image
                 image = (await container.show())["Config"]["Image"] if delete_image else None  # type: ignore
@@ -422,11 +447,11 @@ class Extension:
 
     async def uninstall(self) -> None:
         old_settings = self.settings
-        self._save_settings()
 
         try:
             await self.remove(old_settings.container_name())
         except ContainerNotFound:
+            self._save_settings()
             # The container is already gone, so only its image can be left over. A missing image is fine too
             async with docker_timeout(), DockerCtx() as client:
                 try:
@@ -434,6 +459,8 @@ class Extension:
                 except DockerError as error:
                     if error.status != 404:
                         raise
+        else:
+            self._save_settings()
         finally:
             if self.tag.startswith(TEMP_EXTENSION_TAG_PREFIX):
                 self.temp_extension_activity.pop(self.tag, None)
@@ -452,6 +479,7 @@ class Extension:
 
         self._set_container_config_host_config(config)
         self._set_container_config_default_env_variables(config)
+        stamp_extension_labels(config, ext.identifier, ext.name, ext.permissions, ext.user_permissions)
 
         try:
             async with DockerCtx() as client:
