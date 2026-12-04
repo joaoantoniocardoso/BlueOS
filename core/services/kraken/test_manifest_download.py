@@ -1,6 +1,7 @@
 # isort: skip_file
 # pylint: disable=redefined-outer-name,too-many-lines
 import asyncio
+import gc
 import hashlib
 import json
 import os
@@ -15,6 +16,8 @@ from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
 import aiohttp
 import pytest
 from aiohttp import web
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 _KRAKEN_DIR = str(Path(__file__).resolve().parent)
@@ -32,7 +35,7 @@ from manifest.exceptions import (  # noqa: E402
     ManifestDataParseFailed,
 )
 from manifest.manifest import MANIFEST_DOWNLOAD_TIMEOUT, ManifestManager  # noqa: E402
-from manifest.models import ManifestSource, UpdateManifestSource  # noqa: E402
+from manifest.models import Manifest, ManifestSource, RepositoryEntry, UpdateManifestSource  # noqa: E402
 from settings import ManifestSettings  # noqa: E402
 
 for module_name, module in _saved.items():
@@ -1067,3 +1070,196 @@ async def test_removed_source_takes_the_etag_file_with_its_copy(server: Any, man
     ManifestManager._settings.manifests.clear()
     ManifestManager._forget_unused_catalog(server.url)
     assert not list(Path(ManifestManager._manager.config_folder).glob("catalog-*"))
+
+
+async def collect(chunks: Any) -> str:
+    return "".join([chunk async for chunk in chunks])
+
+
+def fastapi_body(value: Any) -> str:
+    """The body FastAPI makes for a route that returns `value` with a response model"""
+    return bytes(JSONResponse(jsonable_encoder(value)).body).decode()
+
+
+async def test_streamed_listing_with_readmes_never_holds_the_response_in_memory(
+    server: Any, manager: ManifestManager
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.body = json.dumps([readme_entry(f"ext{i}", f"{i} " + "x" * 40_000) for i in range(200)]).encode()
+    entries = await manager._fetch_manifest_data(server.url)
+    size = len(fastapi_body(await manager.fetch_consolidated(readme=True)))
+    tracemalloc.start()
+    try:
+        streamed = 0
+        async for chunk in await manager.stream_entries(entries):
+            streamed += len(chunk)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert streamed == size
+    assert peak < size / 8
+
+
+async def test_streamed_listings_are_the_same_text_as_the_route_makes(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    row = add_row(server.url)
+    other = add_row("http://127.0.0.1:1/none.json", "bad")
+    server.catalog = [readme_entry("a", 'readme a \u00e9\U0001f600 "q"'), readme_entry("b", ""), entry("c")]
+    await manager._fetch_manifest_data(server.url)
+
+    entries = await manager.fetch_consolidated(readme=False)
+    assert await collect(await manager.stream_entries(entries)) == fastapi_body(await manager.fetch_consolidated(True))
+    manifests = await manager.fetch(fetch_data=True, readme=False)
+    assert [item.identifier for item in manifests] == [row.identifier, other.identifier]
+    assert manifests[1].data is None
+    assert await collect(await manager.stream_manifests(manifests)) == fastapi_body(
+        await manager.fetch(fetch_data=True)
+    )
+    one = await manager.fetch_by_identifier(row.identifier, True, readme=False)
+    assert await collect(await manager.stream_manifest(one)) == fastapi_body(
+        await manager.fetch_by_identifier(row.identifier, True)
+    )
+    assert await collect(await manager.stream_entries([])) == "[]"
+
+
+async def test_streamed_listing_keeps_a_lone_surrogate_as_an_escape(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.body = json.dumps([readme_entry("a", "x\ud800y"), readme_entry("b", "fine")]).encode()
+    entries = await manager._fetch_manifest_data(server.url)
+    text = await collect(await manager.stream_entries(entries))
+    text.encode("utf-8")
+    assert [item["versions"]["v1"]["readme"] for item in json.loads(text)] == ["x\ud800y", "fine"]
+
+
+async def test_error_in_the_middle_of_a_stream_stops_it_and_is_logged(
+    server: Any, manager: ManifestManager, warnings: List[str]
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "a" * 3000), readme_entry("b", "b" * 3000)]
+    entries = await manager._fetch_manifest_data(server.url)
+    stream: Any = await manager.stream_entries(entries)
+    received = [await anext(stream), await anext(stream)]
+    os.truncate(ManifestManager._catalog_path(server.url), 100)  # cut in place: the open file keeps its identity
+    with pytest.raises(ManifestDataParseFailed):
+        received.append(await anext(stream))
+        received.append(await anext(stream))
+    assert not "".join(received).endswith("]")
+    assert any("stopped in the middle of its response" in message for message in warnings)
+
+
+async def test_file_replaced_during_a_stream_does_not_mix_generations(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    names = [f"e{i}" for i in range(5)]
+    server.catalog = [readme_entry(name, f"old {name}") for name in names]
+    entries = await manager._fetch_manifest_data(server.url)
+    stream = await manager.stream_entries(entries)
+    chunks = [await anext(stream), await anext(stream)]
+    path = ManifestManager._catalog_path(server.url)
+    replacement = path.with_suffix(".replacement")
+    replacement.write_text(json.dumps([readme_entry(name, f"new {name}") for name in reversed(names)]))
+    os.replace(replacement, path)
+    chunks += [chunk async for chunk in stream]
+    streamed = json.loads("".join(chunks))
+    assert [item["versions"]["v1"]["readme"] for item in streamed] == [f"old {name}" for name in names]
+
+
+async def test_stream_that_ends_early_closes_the_file(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: List[bool] = []
+    original = manifest_module.ElementReader.close
+    monkeypatch.setattr(
+        manifest_module.ElementReader, "close", lambda self: closed.append(True) or original(self)  # type: ignore
+    )
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "a"), readme_entry("b", "b")]
+    entries = await manager._fetch_manifest_data(server.url)
+    before = len(os.listdir("/proc/self/fd"))
+    stream: Any = await manager.stream_entries(entries)
+    await anext(stream)
+    await anext(stream)
+    assert len(os.listdir("/proc/self/fd")) == before + 1
+    await stream.aclose()
+    assert closed == [True]
+    assert len(os.listdir("/proc/self/fd")) == before
+
+
+async def test_stream_reads_the_file_off_the_event_loop(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "a"), readme_entry("b", "b")]
+    entries = await manager._fetch_manifest_data(server.url)
+    threads: List[threading.Thread] = []
+    original = ManifestManager._parse_element
+
+    def recording(item: Any, raw: bytes, path: Path) -> Any:
+        threads.append(threading.current_thread())
+        return original(item, raw, path)
+
+    monkeypatch.setattr(ManifestManager, "_parse_element", staticmethod(recording))
+    await collect(await manager.stream_entries(entries))
+    assert len(threads) == 2 and all(thread is not threading.main_thread() for thread in threads)
+
+
+async def test_listing_that_cannot_be_read_is_refused_before_it_starts(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "readme a")]
+    entries = await manager._fetch_manifest_data(server.url)
+    await manager.check_readable(entries)
+
+    ManifestManager._catalog_path(server.url).unlink()
+    with pytest.raises(ManifestDataFetchFailed, match="Unable to read catalog copy"):
+        await manager.check_readable(entries)
+    with pytest.raises(ManifestDataFetchFailed, match="Unable to read catalog copy"):
+        await manager.stream_entries(entries)
+    wrapped = Manifest(name="n", url="u", enabled=True, identifier="i", priority=0, factory=False, data=entries)
+    with pytest.raises(ManifestDataFetchFailed, match="Unable to read catalog copy"):
+        await manager.stream_manifest(wrapped)
+    with pytest.raises(ManifestDataFetchFailed, match="Unable to read catalog copy"):
+        await manager.stream_manifests([wrapped])
+    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
+        await manager.check_readable([entry_without_file()])
+
+
+def entry_without_file() -> Any:
+    return RepositoryEntry.parse_obj(entry("lost"))
+
+
+async def test_new_source_whose_copy_cannot_be_stored_is_not_added_when_its_readmes_are_streamed(
+    server: Any, manager: ManifestManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.release.set()
+    server.catalog = [readme_entry("a", "readme a")]
+    monkeypatch.setattr(os, "fsync", lambda *_a: (_ for _ in ()).throw(OSError(30, "Read-only file system")))
+    with pytest.raises(ManifestDataFetchFailed, match="not on the disk"):
+        await manager.add_source(ManifestSource(name="new", url=server.url, enabled=True), True, readme=False)
+    assert not ManifestManager._settings.manifests
+
+
+async def test_manifest_stream_that_ends_early_closes_the_file_at_once(server: Any, manager: ManifestManager) -> None:
+    server.release.set()
+    add_row(server.url)
+    server.catalog = [readme_entry("a", "a"), readme_entry("b", "b")]
+    entries = await manager._fetch_manifest_data(server.url)
+    one = Manifest(name="n", url="u", enabled=True, identifier="i", priority=0, factory=False, data=entries)
+    before = len(os.listdir("/proc/self/fd"))
+    stream: Any = await manager.stream_manifests([one])
+    for _ in range(4):  # the envelope, the first element of the data
+        await anext(stream)
+    assert len(os.listdir("/proc/self/fd")) == before + 1
+    await stream.aclose()
+    gc_was_enabled = gc.isenabled()
+    gc.disable()  # the descriptor must not wait for the garbage collector
+    try:
+        assert len(os.listdir("/proc/self/fd")) == before
+    finally:
+        if gc_was_enabled:
+            gc.enable()

@@ -2,7 +2,7 @@
 import importlib.util
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, AsyncIterator, Dict, List
 from unittest import mock
 
 import pytest
@@ -17,7 +17,8 @@ for module_name in _saved:
 
 from fastapi import HTTPException  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
-from manifest.models import RepositoryEntry  # noqa: E402
+from manifest.exceptions import ManifestDataFetchFailed  # noqa: E402
+from manifest.models import Manifest, ManifestSource, RepositoryEntry  # noqa: E402
 
 try:
     import fastapi_versioning  # noqa: F401  # pylint: disable=unused-import
@@ -78,16 +79,66 @@ def fixture_manager(entries: List[RepositoryEntry]) -> Any:
         yield
 
 
-@pytest.mark.parametrize("readme", [True, False])
-async def test_consolidated_passes_the_readme_flag_to_the_manager(readme: bool) -> None:
-    await manifest_api.fetch_consolidated(readme=readme)
-    manifest_api.manifest_manager.fetch_consolidated.assert_awaited_once_with(readme)
+async def chunks(text: str) -> AsyncIterator[str]:
+    yield text
 
 
-async def test_consolidated_keeps_readme_by_default() -> None:
-    versions = (await manifest_api.fetch_consolidated())[0].versions
-    assert versions["1.0.0"].readme == "# Hello"
-    manifest_api.manifest_manager.fetch_consolidated.assert_awaited_once_with(True)
+async def read_body(response: Any) -> str:
+    return "".join([chunk async for chunk in response.body_iterator])
+
+
+async def test_consolidated_with_readme_streams_the_entries_from_the_files() -> None:
+    manager = manifest_api.manifest_manager
+    with mock.patch.object(manager, "stream_entries", mock.AsyncMock(return_value=chunks("[streamed]"))) as stream:
+        response = await manifest_api.fetch_consolidated()
+    assert response.media_type == "application/json" and response.status_code == 200
+    assert await read_body(response) == "[streamed]"
+    manager.fetch_consolidated.assert_awaited_once_with(readme=False)
+    stream.assert_awaited_once_with(manager.fetch_consolidated.return_value)
+
+
+async def test_consolidated_with_readme_is_refused_with_a_status_when_the_files_cannot_be_read() -> None:
+    manager = manifest_api.manifest_manager
+    refusing = mock.AsyncMock(side_effect=ManifestDataFetchFailed("gone"))
+    with mock.patch.object(manager, "stream_entries", refusing), pytest.raises(HTTPException) as error:
+        await manifest_api.fetch_consolidated()
+    assert error.value.status_code == 502
+
+
+async def test_consolidated_without_readme_returns_the_entries_with_no_stream(entries: List[RepositoryEntry]) -> None:
+    manager = manifest_api.manifest_manager
+    with mock.patch.object(manager, "stream_entries", mock.AsyncMock()) as stream:
+        assert await manifest_api.fetch_consolidated(readme=False) == entries
+    stream.assert_not_awaited()
+    manager.fetch_consolidated.assert_awaited_once_with(readme=False)
+
+
+async def test_listings_of_manifests_and_the_new_source_are_streamed_with_their_status() -> None:
+    manager = manifest_api.manifest_manager
+    manifest = Manifest(name="n", url="u", enabled=True, identifier="id", priority=0, factory=False, data=[])
+    fetched = mock.AsyncMock(return_value=manifest)
+    listed = mock.AsyncMock(return_value=[manifest])
+    with mock.patch.object(manager, "fetch", listed), mock.patch.object(
+        manager, "fetch_by_identifier", fetched
+    ), mock.patch.object(manager, "add_source", fetched), mock.patch.object(
+        manager, "stream_manifests", mock.AsyncMock(return_value=chunks("[manifests]"))
+    ), mock.patch.object(
+        manager, "stream_manifest", mock.AsyncMock(side_effect=lambda _: chunks("{manifest}"))
+    ):
+        listing = await manifest_api.fetch(data=True, enabled=True)
+        details = await manifest_api.fetch_by_identifier("id", data=True)
+        created = await manifest_api.create(ManifestSource(name="n", url="u", enabled=True), validate_url=False)
+    assert [await read_body(item) for item in (listing, details, created)] == [
+        "[manifests]",
+        "{manifest}",
+        "{manifest}",
+    ]
+    assert [item.status_code for item in (listing, details, created)] == [200, 200, 201]
+    assert listed.await_args_list == [mock.call(True, True, readme=False)]
+    assert fetched.await_args_list == [
+        mock.call("id", True, readme=False),
+        mock.call(ManifestSource(name="n", url="u", enabled=True), False, readme=False),
+    ]
 
 
 @pytest.mark.parametrize("tag,readme", [("1.0.0", "# Hello"), ("1.1.0", "# Newer")])

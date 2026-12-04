@@ -3,14 +3,18 @@ import codecs
 import hashlib
 import json
 import os
+import threading
 import time
 import uuid
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 from typing import (
     Any,
+    AsyncGenerator,
+    AsyncIterator,
     BinaryIO,
     Callable,
     Dict,
@@ -25,6 +29,7 @@ from typing import (
 import aiohttp
 import semver
 from commonwealth.settings.manager import Manager
+from fastapi.encoders import jsonable_encoder
 from loguru import logger
 
 from config import DEFAULT_MANIFESTS, SERVICE_NAME
@@ -71,6 +76,66 @@ class Scan(NamedTuple):
     entries: List[RepositoryEntry]
     spans: List[Tuple[int, int]]
     digest: str
+
+
+class ElementReader:
+    """Reads elements of catalog files. It keeps the file of the element it read last open, so the elements of one
+    run come from one generation of that file, and a replaced file is indexed once. Call close() when done."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()  # a read in a thread and a close from the loop never overlap
+        self._path: Optional[Path] = None
+        self._source: Optional[BinaryIO] = None
+        self._stat: Optional[os.stat_result] = None
+        self._reindexed: Optional[Dict[str, Tuple[int, int]]] = None
+
+    def _close_source(self) -> None:
+        if self._source is not None:
+            self._source.close()
+        self._path, self._source, self._stat, self._reindexed = None, None, None, None
+
+    def close(self) -> None:
+        with self._lock:
+            self._close_source()
+
+    def _span(self, source: BinaryIO, stat: os.stat_result, item: RepositoryEntry) -> Tuple[int, int]:
+        assert item._origin is not None  # the caller checked it
+        file, index = item._origin
+        if (stat.st_dev, stat.st_ino, stat.st_size) == (file.device, file.inode, file.size):
+            return cast(Tuple[int, int], file.spans[index])
+        # The file was replaced after it was indexed, so its offsets are not ours. Index the file that this handle
+        # holds, which cannot change under us, and take the elements from it.
+        if self._reindexed is None:
+            source.seek(0)  # earlier elements moved the position
+            current = ManifestManager._scan(source)  # pylint: disable=protected-access
+            self._reindexed = {
+                other.identifier: span for other, span in reversed(list(zip(current.entries, current.spans)))
+            }
+        span = self._reindexed.get(item.identifier)
+        if span is None:
+            raise ManifestDataFetchFailed(f"Extension {item.identifier} is not in the catalog copy anymore")
+        return span
+
+    def read(self, item: RepositoryEntry) -> RepositoryEntry:
+        """Returns the entry with its readmes, read from its file"""
+        if item._origin is None:
+            raise ManifestDataFetchFailed(f"The catalog copy that holds extension {item.identifier} is not on the disk")
+        path = item._origin[0].path
+        with self._lock:
+            try:
+                if self._path != path or self._source is None or self._stat is None:
+                    self._close_source()
+                    opened = path.open("rb")
+                    self._path, self._source, self._stat = path, opened, os.fstat(opened.fileno())
+                assert self._source is not None and self._stat is not None
+                span = self._span(self._source, self._stat, item)
+                self._source.seek(span[0])
+                raw = self._source.read(span[1])
+            except OSError as e:
+                raise ManifestDataFetchFailed(f"Unable to read catalog copy {path}: {e!r}") from e
+            except ValueError as e:
+                raise ManifestDataParseFailed(f"Unable to parse catalog copy {path}: {e!r}") from e
+        return ManifestManager._parse_element(item, raw, path)  # pylint: disable=protected-access
 
 
 class Download(NamedTuple):
@@ -351,54 +416,13 @@ class ManifestManager:
         error = cls._write_disk_copy(url, temp, etag, scan)
         return scan.entries, (None if error else scan.digest), error
 
-    @classmethod
-    def _read_full_entries(cls, items: List[RepositoryEntry]) -> List[RepositoryEntry]:
-        """Reads the elements of entries, with their readmes, from the catalog files. Opens each file once"""
-        positions: Dict[Path, List[int]] = {}
-        for position, item in enumerate(items):
-            origin = item._origin
-            if origin is None:
-                raise ManifestDataFetchFailed(
-                    f"The catalog copy that holds extension {item.identifier} is not on the disk"
-                )
-            positions.setdefault(origin[0].path, []).append(position)
-        full: List[Optional[RepositoryEntry]] = [None] * len(items)
-        for path, wanted in positions.items():
-            try:
-                with path.open("rb") as source:
-                    cls._read_elements(source, items, wanted, full)
-            except OSError as e:
-                raise ManifestDataFetchFailed(f"Unable to read catalog copy {path}: {e!r}") from e
-            except ValueError as e:
-                raise ManifestDataParseFailed(f"Unable to parse catalog copy {path}: {e!r}") from e
-        return cast(List[RepositoryEntry], full)
-
-    @classmethod
-    def _read_elements(
-        cls, source: BinaryIO, items: List[RepositoryEntry], wanted: List[int], full: List[Optional[RepositoryEntry]]
-    ) -> None:
-        stat = os.fstat(source.fileno())
-        reindexed: Optional[Dict[str, Tuple[int, int]]] = None
-        for position in wanted:
-            item = items[position]
-            assert item._origin is not None  # the caller checked it
-            file, index = item._origin
-            if (stat.st_dev, stat.st_ino, stat.st_size) == (file.device, file.inode, file.size):
-                span: Optional[Tuple[int, int]] = file.spans[index]
-            else:
-                # The file was replaced after it was indexed, so its offsets are not ours. Index the file that this
-                # handle holds, which cannot change under us, and take the elements from it.
-                if reindexed is None:
-                    source.seek(0)  # earlier elements of this call moved the position
-                    current = cls._scan(source)
-                    reindexed = {
-                        other.identifier: span for other, span in reversed(list(zip(current.entries, current.spans)))
-                    }
-                span = reindexed.get(item.identifier)
-            if span is None:
-                raise ManifestDataFetchFailed(f"Extension {item.identifier} is not in the catalog copy anymore")
-            source.seek(span[0])
-            full[position] = cls._parse_element(item, source.read(span[1]), file.path)
+    @staticmethod
+    def _read_full_entries(items: List[RepositoryEntry]) -> List[RepositoryEntry]:
+        reader = ElementReader()
+        try:
+            return [reader.read(item) for item in items]
+        finally:
+            reader.close()
 
     @staticmethod
     def _parse_element(item: RepositoryEntry, raw: bytes, path: Path) -> RepositoryEntry:
@@ -412,6 +436,94 @@ class ManifestManager:
 
     async def _with_readmes(self, entries: List[RepositoryEntry]) -> List[RepositoryEntry]:
         return await asyncio.to_thread(self._read_full_entries, entries)
+
+    @staticmethod
+    def _check_readable(items: List[RepositoryEntry]) -> None:
+        opened: Set[Path] = set()
+        for item in items:
+            if item._origin is None:
+                raise ManifestDataFetchFailed(
+                    f"The catalog copy that holds extension {item.identifier} is not on the disk"
+                )
+            path = item._origin[0].path
+            if path not in opened:
+                try:
+                    with path.open("rb"):
+                        opened.add(path)
+                except OSError as e:
+                    raise ManifestDataFetchFailed(f"Unable to read catalog copy {path}: {e!r}") from e
+
+    async def check_readable(self, entries: List[RepositoryEntry]) -> None:
+        """Raises when the file of an entry is missing. Call it before a stream starts: after the first chunk the
+        status is sent, so only here a missing file still gives an error status."""
+        await asyncio.to_thread(self._check_readable, entries)
+
+    @staticmethod
+    def _json_text(value: Any) -> str:
+        """The text FastAPI makes for the body of a route that returns `value`"""
+        content = jsonable_encoder(value)
+        text = json.dumps(content, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:  # a lone surrogate from a \ud800 escape: the escape is valid JSON, the bytes are not
+            text = json.dumps(content, ensure_ascii=True, allow_nan=False, indent=None, separators=(",", ":"))
+        return text
+
+    @classmethod
+    def _read_json_text(cls, reader: ElementReader, item: RepositoryEntry) -> str:
+        return cls._json_text(reader.read(item))
+
+    async def _stream_entries(self, entries: List[RepositoryEntry]) -> AsyncGenerator[str, None]:
+        """An error after the first chunk cannot change the status: the stream stops with no closing bracket and the
+        client sees a broken response."""
+        reader = ElementReader()
+        try:
+            yield "["
+            for position, item in enumerate(entries):
+                text = await asyncio.to_thread(self._read_json_text, reader, item)
+                yield f",{text}" if position else text
+            yield "]"
+        except Exception as e:
+            logger.error(f"A catalog listing stopped in the middle of its response: {e!r}")
+            raise
+        finally:
+            reader.close()
+
+    async def _stream_manifest(self, manifest: Manifest) -> AsyncGenerator[str, None]:
+        if manifest.data is None:
+            yield self._json_text(manifest)
+            return
+        head, tail = self._json_text(manifest.copy(update={"data": None})).split('"data":null', 1)
+        yield f'{head}"data":'
+        async with aclosing(self._stream_entries(manifest.data)) as chunks:
+            async for chunk in chunks:
+                yield chunk
+        yield tail
+
+    async def _stream_manifests(self, manifests: List[Manifest]) -> AsyncGenerator[str, None]:
+        yield "["
+        for position, manifest in enumerate(manifests):
+            if position:
+                yield ","
+            async with aclosing(self._stream_manifest(manifest)) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        yield "]"
+
+    async def stream_entries(self, entries: List[RepositoryEntry]) -> AsyncIterator[str]:
+        """The JSON list of entries whose readmes are read from the files, one element at a time, so the response is
+        never in memory as a whole. The files are checked first: after the first chunk the status is sent."""
+        await self.check_readable(entries)
+        return self._stream_entries(entries)
+
+    async def stream_manifest(self, manifest: Manifest) -> AsyncIterator[str]:
+        """The JSON of a manifest whose data entries hold no readmes, with the readmes read from the files"""
+        await self.check_readable(manifest.data or [])
+        return self._stream_manifest(manifest)
+
+    async def stream_manifests(self, manifests: List[Manifest]) -> AsyncIterator[str]:
+        await self.check_readable([entry for manifest in manifests for entry in manifest.data or []])
+        return self._stream_manifests(manifests)
 
     @classmethod
     def _remove_unused_catalog_files(cls) -> None:
@@ -653,7 +765,7 @@ class ManifestManager:
 
         return wrapper
 
-    async def add_source(self, source: ManifestSource, validate_url: bool) -> Manifest:
+    async def add_source(self, source: ManifestSource, validate_url: bool, readme: bool = True) -> Manifest:
         manifests = self._get_settings()
 
         if any(manifest.name == source.name and manifest.url == source.url for manifest in manifests):
@@ -670,7 +782,9 @@ class ManifestManager:
             name=source.name,
         )
 
-        new_manifest = await self._fetch_manifest(new_manifest_settings, validate_url, validate=True)
+        new_manifest = await self._fetch_manifest(new_manifest_settings, validate_url, validate=True, readme=readme)
+        if not readme and new_manifest.data:
+            await self.check_readable(new_manifest.data)  # the caller streams the readmes: a stream cannot fail late
 
         self._settings.manifests.append(new_manifest_settings)
         self._manager.save()
