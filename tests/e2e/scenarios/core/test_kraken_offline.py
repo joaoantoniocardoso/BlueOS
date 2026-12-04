@@ -48,6 +48,8 @@ def dns_blocked_fixture(target: Target) -> Iterator[None]:
 
 @pytest.mark.usefixtures("dns_blocked")
 def test_catalog_install_and_update_answer_502_when_every_source_is_unreachable(target: Target, blueos: BlueOS) -> None:
+    # A catalog copy on the disk would answer in place of the unreachable sources
+    target.shell("sudo docker exec blueos-core sh -c 'rm -f /root/.config/kraken/catalog-*.json'")
     restart_kraken(target, blueos)
 
     for method, path in OFFLINE_ROUTES:
