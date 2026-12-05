@@ -41,7 +41,9 @@ done
 [ $missing = 0 ] || { echo "the forwarders did not create $DEVICES" >&2; exit 1; }
 
 # The firmware maps the GPIO registers at 0xfe200000
+# The tests drive the input pins by writing the file, so the user who started the target owns it
 truncate -s $((0xfe201000)) "$STATE/mem"
+chown "${SUDO_UID:-0}" "$STATE/mem"
 mountpoint -q /dev/mem || mount --bind "$STATE/mem" /dev/mem
 
 { cat /proc/cpuinfo; printf 'Hardware\t: BCM2711\nRevision\t: d03115\nModel\t\t: Raspberry Pi 4 Model B Rev 1.5\n'; } \
