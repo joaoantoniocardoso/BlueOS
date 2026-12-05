@@ -4,8 +4,6 @@ name: vnav arm64 probe
 # CUSE devices, a fake /proc/cpuinfo, /dev/mem and a Pi 4 device tree. Every step only reports, none fails the job.
 
 on:
-  push:
-    branches: [spike/vnav-arm64-probe]
   workflow_dispatch:
 
 jobs:

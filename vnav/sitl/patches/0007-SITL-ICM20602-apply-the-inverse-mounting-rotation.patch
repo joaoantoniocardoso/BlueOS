@@ -1,0 +1,40 @@
+From d9c391988118ac68e42ae875a631531432aa2c3e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 23:28:14 -0300
+Subject: [PATCH 7/7] SITL: ICM20602: apply the inverse mounting rotation
+
+The Navigator hwdef mounts the chip with ROTATION_ROLL_180_YAW_270 and
+the driver applies that rotation to the data it reads. The model gave
+body frame data, so the vehicle looked upside down and the yaw was
+mirrored. Apply the inverse rotation to the body frame accel and gyro
+before the data goes into the FIFO.
+---
+ libraries/SITL/SIM_ICM20602.cpp | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/libraries/SITL/SIM_ICM20602.cpp b/libraries/SITL/SIM_ICM20602.cpp
+index e21c367781..60457892c0 100644
+--- a/libraries/SITL/SIM_ICM20602.cpp
++++ b/libraries/SITL/SIM_ICM20602.cpp
+@@ -94,10 +94,15 @@ void ICM20602::fill_fifo()
+     // datasheet sensitivities, which are what the driver divides by (16.4 LSB/dps at 2000 dps)
+     static const float gyro_lsb_per_dps[4] = { 131.0f, 65.5f, 32.8f, 16.4f };
+     const float gyro_lsb_per_rads = gyro_lsb_per_dps[(regs[REG_GYRO_CONFIG] >> 3) & 3] / radians(1);
++    // The Navigator hwdef mounts the chip with this rotation: the driver applies it to the sensor frame data, so
++    // give it the body frame data with the inverse applied.
++    Vector3f body_accel(state.xAccel, state.yAccel, state.zAccel);
++    Vector3f body_gyro(radians(state.rollRate), radians(state.pitchRate), radians(state.yawRate));
++    body_accel.rotate_inverse(ROTATION_ROLL_180_YAW_270);
++    body_gyro.rotate_inverse(ROTATION_ROLL_180_YAW_270);
+     // The driver reads (raw1, raw0, -raw2) as (x, y, z) for both sensors, so store them that way round.
+-    const float accel[3] = { float(state.yAccel), float(state.xAccel), float(-state.zAccel) };
+-    const float gyro[3] = { float(radians(state.pitchRate)), float(radians(state.rollRate)),
+-                            float(-radians(state.yawRate)) };
++    const float accel[3] = { body_accel.y, body_accel.x, -body_accel.z };
++    const float gyro[3] = { body_gyro.y, body_gyro.x, -body_gyro.z };
+     const float raw_temp = (TEMP_C - 25.0f) * 326.8f;
+     const uint8_t fifo_en = regs[REG_FIFO_EN];
+ 
+-- 
+2.56.1
+

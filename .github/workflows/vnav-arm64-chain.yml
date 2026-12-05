@@ -1,0 +1,107 @@
+name: vnav arm64 chain
+
+# BlueOS (arm64 master images) in docker on the runner, the official navigator64 firmware, CUSE devices (vnav-forwarder)
+# and ArduPilot SITL (bridge build) on 127.0.0.1:5770. The runner is the "Pi". Steps report and do not stop the job.
+
+on:
+  push:
+    branches: [spike/vnav-arm64-probe]
+    paths: ['.github/workflows/vnav-arm64-chain.yml', 'vnav/**']
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: Recording time in seconds
+        default: "200"
+
+env:
+  OUT: /tmp/vnav-out
+  AP_SHA: 372f21f6f5
+
+jobs:
+  chain:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages and Python
+        run: |
+          mkdir -p $OUT
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential libfuse3-dev pkg-config jq "linux-headers-$(uname -r)" python3-venv
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q empy==3.3.4 pymavlink pexpect future
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ArduPilot/ardupilot
+          ref: ${{ env.AP_SHA }}
+          submodules: recursive
+          path: ardupilot
+          fetch-depth: 1
+
+      - name: Cache SITL binary
+        id: sitl-cache
+        uses: actions/cache@v4
+        with:
+          path: ardupilot/build/sitl/bin/ardusub
+          key: sitl-${{ env.AP_SHA }}-${{ hashFiles('vnav/sitl/patches/*') }}
+
+      - name: Build SITL
+        if: steps.sitl-cache.outputs.cache-hit != 'true'
+        working-directory: ardupilot
+        run: |
+          for p in ../vnav/sitl/patches/*.patch; do git -c user.name=ci -c user.email=ci@example.com am -q "$p"; done
+          export PATH=/tmp/venv/bin:$PATH
+          python ./waf configure --board sitl --define=AP_SIM_VNAV_BRIDGE_ENABLED=1
+          python ./waf sub
+          ls -l build/sitl/bin/ardusub
+
+      - name: Build forwarder, bench and dtlink
+        run: |
+          gcc -O2 -Wall -o vnav/forwarder/vnav-forwarder vnav/forwarder/vnav-forwarder.c $(pkg-config --cflags --libs fuse3)
+          gcc -O2 -Wall -o vnav/forwarder/bench vnav/forwarder/bench.c
+          make -C vnav/dtlink
+
+      - name: Start SITL
+        run: vnav/runner/start-sitl.sh "$PWD/ardupilot"
+
+      - name: Fake Pi and Navigator, start forwarders
+        run: sudo OUT=$OUT bash vnav/runner/setup.sh
+
+      - name: Start BlueOS
+        run: sudo vnav/runner/start-blueos.sh
+
+      - name: Wait for Navigator64 and the firmware
+        run: sudo OUT=$OUT vnav/runner/wait.sh
+
+      - name: Record
+        run: |
+          sleep 20
+          sudo OUT=$OUT /tmp/venv/bin/python vnav/runner/record.py $OUT "$PWD/vnav/forwarder/bench" "${{ inputs.duration || '200' }}" \
+            2>&1 | tee $OUT/record.log
+
+      - name: Collect logs
+        if: always()
+        run: |
+          sudo cp /root/.config/blueos/ardupilot-manager/firmware/logs/*.BIN $OUT/ 2>/dev/null || echo "no BIN"
+          sudo docker exec blueos-core tmux ls 2>&1 | tee $OUT/tmux-ls.txt || true
+          for s in $(sudo docker exec blueos-core tmux ls -F '#S' 2>/dev/null); do
+            sudo docker exec blueos-core tmux capture-pane -p -S - -t "$s" > "$OUT/pane-$s.txt" 2>&1 || true
+          done
+          sudo docker ps -a > $OUT/docker-ps.txt 2>&1 || true
+          sudo docker logs blueos-bootstrap > $OUT/bootstrap.log 2>&1 || true
+          sudo docker logs blueos-core > $OUT/core.log 2>&1 || true
+          sudo tar czf $OUT/var-logs-blueos.tgz /var/logs/blueos 2>/dev/null || true
+          sudo dmesg | tail -200 > $OUT/dmesg.txt || true
+          sudo chown -R $USER $OUT
+
+      - name: Summary
+        if: always()
+        run: /tmp/venv/bin/python -I vnav/runner/summary.py $OUT || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vnav-chain
+          path: /tmp/vnav-out
