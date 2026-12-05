@@ -1,0 +1,456 @@
+From 1da1ec88aa826d07a0275f0e55165f0f79e2b20e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 04/17] SITL: add BMP280 and PCA9685 I2C device models
+
+Add a register-file helper for I2C devices and two models built on it.
+The BMP280 turns the SITL pressure and temperature into raw values that
+the datasheet formulas, and AP_Baro_BMP280, compensate back. The PCA9685
+turns the LEDn registers, PRESCALE and the clock into pulse widths. They
+sit on I2C buses 11 and 14, off unless AP_SIM_BMP280_ENABLED or
+AP_SIM_PCA9685_ENABLED is 1.
+---
+ libraries/SITL/SIM_BMP280.cpp       | 143 ++++++++++++++++++++++++++++
+ libraries/SITL/SIM_BMP280.h         |  40 ++++++++
+ libraries/SITL/SIM_I2C.cpp          |  14 +++
+ libraries/SITL/SIM_I2CRegisterRAM.h |  42 ++++++++
+ libraries/SITL/SIM_PCA9685.cpp      |  85 +++++++++++++++++
+ libraries/SITL/SIM_PCA9685.h        |  42 ++++++++
+ 6 files changed, 366 insertions(+)
+ create mode 100644 libraries/SITL/SIM_BMP280.cpp
+ create mode 100644 libraries/SITL/SIM_BMP280.h
+ create mode 100644 libraries/SITL/SIM_I2CRegisterRAM.h
+ create mode 100644 libraries/SITL/SIM_PCA9685.cpp
+ create mode 100644 libraries/SITL/SIM_PCA9685.h
+
+diff --git a/libraries/SITL/SIM_BMP280.cpp b/libraries/SITL/SIM_BMP280.cpp
+new file mode 100644
+index 0000000000..23249704ef
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP280.cpp
+@@ -0,0 +1,143 @@
++#include "SIM_BMP280.h"
++
++#if AP_SIM_BMP280_ENABLED
++
++#include <AP_Baro/AP_Baro.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_CALIB = 0x88;
++constexpr uint8_t REG_ID = 0xD0;
++constexpr uint8_t REG_RESET = 0xE0;
++constexpr uint8_t REG_STATUS = 0xF3;
++constexpr uint8_t REG_CTRL_MEAS = 0xF4;
++constexpr uint8_t REG_DATA = 0xF7;
++constexpr uint8_t BMP280_ID = 0x58;
++constexpr uint8_t RESET_VALUE = 0xB6;
++constexpr int32_t ADC_MAX = (1 << 20) - 1;
++}
++
++constexpr BMP280::Calib BMP280::calib;
++
++BMP280::BMP280()
++{
++    const uint16_t words[12] = { calib.t1, uint16_t(calib.t2), uint16_t(calib.t3), calib.p1, uint16_t(calib.p2),
++                                 uint16_t(calib.p3), uint16_t(calib.p4), uint16_t(calib.p5), uint16_t(calib.p6),
++                                 uint16_t(calib.p7), uint16_t(calib.p8), uint16_t(calib.p9) };
++    for (uint8_t i = 0; i < 12; i++) {
++        regs[REG_CALIB + 2 * i] = words[i] & 0xff;
++        regs[REG_CALIB + 2 * i + 1] = words[i] >> 8;
++    }
++    regs[REG_ID] = BMP280_ID;
++}
++
++int32_t BMP280::compensate_temperature(int32_t adc_t, int32_t &t_fine) const
++{
++    const int32_t var1 = (((adc_t >> 3) - (int32_t(calib.t1) << 1)) * int32_t(calib.t2)) >> 11;
++    const int32_t var2 = (((((adc_t >> 4) - int32_t(calib.t1)) * ((adc_t >> 4) - int32_t(calib.t1))) >> 12) *
++                          int32_t(calib.t3)) >> 14;
++    t_fine = var1 + var2;
++    return (t_fine * 5 + 128) >> 8;  // 0.01 degC
++}
++
++uint32_t BMP280::compensate_pressure(int32_t adc_p, int32_t t_fine) const
++{
++    int64_t var1 = int64_t(t_fine) - 128000;
++    int64_t var2 = var1 * var1 * calib.p6;
++    var2 += (var1 * calib.p5) << 17;
++    var2 += int64_t(calib.p4) << 35;
++    var1 = ((var1 * var1 * calib.p3) >> 8) + ((var1 * calib.p2) << 12);
++    var1 = ((int64_t(1) << 47) + var1) * calib.p1 >> 33;
++    if (var1 == 0) {
++        return 0;
++    }
++    int64_t p = 1048576 - adc_p;
++    p = (((p << 31) - var2) * 3125) / var1;
++    var1 = (int64_t(calib.p9) * (p >> 13) * (p >> 13)) >> 25;
++    var2 = (int64_t(calib.p8) * p) >> 19;
++    return ((p + var1 + var2) >> 8) + (int64_t(calib.p7) << 4);
++}
++
++// The compensation is monotonic in the raw value, so invert it with a bisection.
++void BMP280::fill_measurement()
++{
++    float pressure_pa, temp_k;
++    AP_Baro::get_pressure_temperature_for_alt_amsl(AP::sitl()->state.altitude, pressure_pa, temp_k);
++    const int32_t want_t = (temp_k - C_TO_KELVIN(0)) * 100;
++    const uint32_t want_p = pressure_pa * 256;
++
++    int32_t lo = 0, hi = ADC_MAX, t_fine = 0;
++    while (lo < hi) {
++        const int32_t mid = (lo + hi) / 2;
++        if (compensate_temperature(mid, t_fine) < want_t) {
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    const int32_t adc_t = lo;
++    compensate_temperature(adc_t, t_fine);
++
++    lo = 0;
++    hi = ADC_MAX;
++    while (lo < hi) {
++        const int32_t mid = (lo + hi) / 2;
++        if (compensate_pressure(mid, t_fine) > want_p) {  // pressure falls as the raw value rises
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    const int32_t adc_p = lo;
++
++    data[0] = adc_p >> 12;
++    data[1] = adc_p >> 4;
++    data[2] = (adc_p & 0xf) << 4;
++    data[3] = adc_t >> 12;
++    data[4] = adc_t >> 4;
++    data[5] = (adc_t & 0xf) << 4;
++}
++
++uint8_t BMP280::read_reg(uint8_t reg)
++{
++    if (reg >= REG_DATA && reg < REG_DATA + sizeof(data)) {
++        if (reg == REG_DATA) {
++            if ((regs[REG_CTRL_MEAS] & 3) == 0) {
++                // sleep mode: the data registers keep their reset value 0x80000
++                memset(data, 0, sizeof(data));
++                data[0] = data[3] = 0x80;
++            } else {
++                fill_measurement();
++            }
++        }
++        return data[reg - REG_DATA];
++    }
++    if (reg == REG_STATUS) {
++        return 0;  // not measuring, NVM copy done
++    }
++    return regs[reg];
++}
++
++void BMP280::write_reg(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_RESET:
++        if (value == RESET_VALUE) {
++            regs[REG_CTRL_MEAS] = 0;
++            regs[0xF5] = 0;
++        }
++        break;
++    case REG_ID:
++    case REG_STATUS:
++        break;
++    default:
++        if (reg < REG_CALIB || reg >= REG_CALIB + 24) {
++            regs[reg] = value;
++        }
++        break;
++    }
++}
++
++#endif  // AP_SIM_BMP280_ENABLED
+diff --git a/libraries/SITL/SIM_BMP280.h b/libraries/SITL/SIM_BMP280.h
+new file mode 100644
+index 0000000000..53dc73afb4
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP280.h
+@@ -0,0 +1,40 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_BMP280_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// Bosch BMP280, register layout and compensation formulas from the datasheet (also used by AP_Baro_BMP280)
++class BMP280 : public I2CRegisterRAM {
++public:
++    BMP280();
++
++protected:
++    uint8_t read_reg(uint8_t reg) override;
++    void write_reg(uint8_t reg, uint8_t value) override;
++
++private:
++    struct Calib {
++        uint16_t t1;
++        int16_t t2, t3;
++        uint16_t p1;
++        int16_t p2, p3, p4, p5, p6, p7, p8, p9;
++    };
++
++    // the example values from the datasheet
++    static constexpr Calib calib { 27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000 };
++
++    int32_t compensate_temperature(int32_t adc_t, int32_t &t_fine) const;
++    uint32_t compensate_pressure(int32_t adc_p, int32_t t_fine) const;  // Q24.8 Pa
++    void fill_measurement();
++
++    uint8_t data[6];
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_BMP280_ENABLED
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index baf9dfc9a1..cda688b611 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -28,6 +28,7 @@
+ #include "SIM_BattMonitor_SMBus_Generic.h"
+ #include "SIM_BattMonitor_SMBus_Maxell.h"
+ #include "SIM_BattMonitor_SMBus_Rotoye.h"
++#include "SIM_BMP280.h"
+ #include "SIM_ICM40609.h"
+ #include "SIM_INA3221.h"
+ #include "SIM_IS31FL3195.h"
+@@ -39,6 +40,7 @@
+ #include "SIM_MaxSonarI2CXL.h"
+ #include "SIM_MS5525.h"
+ #include "SIM_MS5611.h"
++#include "SIM_PCA9685.h"
+ #include "SIM_QMC5883L.h"
+ #include "SIM_RF_Benewake_TFMiniPlus.h"
+ #include "SIM_Temperature_MCP9600.h"
+@@ -101,6 +103,12 @@ static MCP9600 mcp9600;
+ #if AP_SIM_ICM40609_ENABLED
+ static ICM40609 icm40609;
+ #endif
++#if AP_SIM_BMP280_ENABLED
++static BMP280 bmp280;
++#endif
++#if AP_SIM_PCA9685_ENABLED
++static PCA9685 pca9685;
++#endif
+ #if AP_SIM_MS5525_ENABLED
+ static MS5525 ms5525;
+ #endif
+@@ -153,6 +161,12 @@ struct i2c_device_at_address {
+     // devices are updated, which saves simulating the many unused ones
+     bool active;
+ } i2c_devices[] {
++#if AP_SIM_BMP280_ENABLED
++    { 11, 0x76, bmp280 },  // Linux i2c-1 on the Navigator
++#endif
++#if AP_SIM_PCA9685_ENABLED
++    { 14, 0x40, pca9685 },  // Linux i2c-4 on the Navigator
++#endif
+ #if AP_SIM_TERARANGERI2C_ENABLED
+     { 0, 0x31, terarangeri2c },   // RNGFNDx_TYPE = 14, RNGFNDx_ADDR = 49
+ #endif  // AP_SIM_TERARANGERI2C_ENABLED
+diff --git a/libraries/SITL/SIM_I2CRegisterRAM.h b/libraries/SITL/SIM_I2CRegisterRAM.h
+new file mode 100644
+index 0000000000..fb054d1e8c
+--- /dev/null
++++ b/libraries/SITL/SIM_I2CRegisterRAM.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include "SIM_I2CDevice.h"
++
++namespace SITL {
++
++// I2C device with a 256-byte register file and a register pointer, as most register-based chips have.
++// Write message: first byte sets the pointer, the following bytes are stored. Read message: bytes come from the
++// pointer. The pointer increments after each byte when auto_increment() is true.
++class I2CRegisterRAM : public I2CDevice {
++public:
++    int rdwr(I2C::i2c_rdwr_ioctl_data *&data) override {
++        for (uint8_t m = 0; m < data->nmsgs; m++) {
++            const auto &msg = data->msgs[m];
++            if (msg.flags & I2C_M_RD) {
++                for (uint16_t i = 0; i < msg.len; i++) {
++                    msg.buf[i] = read_reg(pointer);
++                    pointer += auto_increment();
++                }
++            } else if (msg.len > 0) {
++                pointer = msg.buf[0];
++                for (uint16_t i = 1; i < msg.len; i++) {
++                    write_reg(pointer, msg.buf[i]);
++                    pointer += auto_increment();
++                }
++            }
++        }
++        return 0;
++    }
++
++protected:
++    virtual uint8_t read_reg(uint8_t reg) { return regs[reg]; }
++    virtual void write_reg(uint8_t reg, uint8_t value) { regs[reg] = value; }
++    virtual bool auto_increment() const { return true; }
++
++    uint8_t regs[256] {};
++
++private:
++    uint8_t pointer;
++};
++
++} // namespace SITL
+diff --git a/libraries/SITL/SIM_PCA9685.cpp b/libraries/SITL/SIM_PCA9685.cpp
+new file mode 100644
+index 0000000000..ec4c6ac038
+--- /dev/null
++++ b/libraries/SITL/SIM_PCA9685.cpp
+@@ -0,0 +1,85 @@
++#include "SIM_PCA9685.h"
++
++#if AP_SIM_PCA9685_ENABLED
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_MODE1 = 0x00;
++constexpr uint8_t REG_LED0_ON_L = 0x06;
++constexpr uint8_t REG_ALL_LED_ON_L = 0xFA;
++constexpr uint8_t REG_PRESCALE = 0xFE;
++constexpr uint8_t REG_MODE1_RESET_VALUE = 0x11;  // sleep and ALLCALL set after power-on
++constexpr uint8_t REG_PRESCALE_RESET_VALUE = 0x1E;
++constexpr uint16_t FULL_BIT = 0x1000;
++}
++
++PCA9685 *PCA9685::instance;
++
++PCA9685::PCA9685()
++{
++    regs[REG_MODE1] = REG_MODE1_RESET_VALUE;
++    regs[REG_PRESCALE] = REG_PRESCALE_RESET_VALUE;
++    regs[0x05] = 0xE0;  // ALLCALLADR
++    regs[0x02] = 0xE2;  // SUBADR1
++    regs[0x03] = 0xE4;
++    regs[0x04] = 0xE8;
++    instance = this;
++}
++
++uint16_t PCA9685::pulse_us(uint8_t channel)
++{
++    return (instance != nullptr && channel < 16) ? instance->pulses[channel] : 0;
++}
++
++uint16_t PCA9685::compute_pulse_us(uint8_t channel) const
++{
++    const uint8_t *r = &regs[REG_LED0_ON_L + 4 * channel];
++    const uint16_t on = r[0] | (r[1] << 8);
++    const uint16_t off = r[2] | (r[3] << 8);
++    const float period_us = 1e6f * 4096 * (regs[REG_PRESCALE] + 1) / (extclk_latched ? EXTERNAL_CLOCK_HZ : INTERNAL_CLOCK_HZ);
++    if (off & FULL_BIT) {
++        return 0;  // full off wins over full on
++    }
++    if (on & FULL_BIT) {
++        return period_us;
++    }
++    return period_us * ((off - on) & 0xFFF) / 4096;
++}
++
++void PCA9685::update_pulses()
++{
++    for (uint8_t i = 0; i < 16; i++) {
++        pulses[i] = compute_pulse_us(i);
++    }
++}
++
++void PCA9685::write_reg(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_MODE1:
++        // EXTCLK can only be set in sleep mode, and only a sleeping chip latches it. It is cleared by power-on reset only.
++        if ((value & MODE1_EXTCLK) && (regs[REG_MODE1] & MODE1_SLEEP) && (value & MODE1_SLEEP)) {
++            extclk_latched = true;
++        }
++        // RESTART reads back as 0 and SLEEP and EXTCLK follow the written value
++        regs[REG_MODE1] = value & ~MODE1_RESTART;
++        break;
++    case REG_PRESCALE:
++        if (regs[REG_MODE1] & MODE1_SLEEP) {  // writable in sleep mode only
++            regs[reg] = value;
++        }
++        break;
++    default:
++        regs[reg] = value;
++        if (reg >= REG_ALL_LED_ON_L && reg < REG_ALL_LED_ON_L + 4) {
++            for (uint8_t ch = 0; ch < 16; ch++) {
++                regs[REG_LED0_ON_L + 4 * ch + (reg - REG_ALL_LED_ON_L)] = value;
++            }
++        }
++        break;
++    }
++    update_pulses();
++}
++
++#endif  // AP_SIM_PCA9685_ENABLED
+diff --git a/libraries/SITL/SIM_PCA9685.h b/libraries/SITL/SIM_PCA9685.h
+new file mode 100644
+index 0000000000..72bbe975a4
+--- /dev/null
++++ b/libraries/SITL/SIM_PCA9685.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_PCA9685_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// NXP PCA9685 16-channel PWM driver, as RCOutput_PCA9685 in AP_HAL_Linux uses it
++class PCA9685 : public I2CRegisterRAM {
++public:
++    PCA9685();
++
++    // pulse width of a channel in microseconds, 0 when the channel is off or the chip was never programmed
++    static uint16_t pulse_us(uint8_t channel);
++
++protected:
++    void write_reg(uint8_t reg, uint8_t value) override;
++    bool auto_increment() const override { return regs[0] & MODE1_AI; }
++
++private:
++    static constexpr uint8_t MODE1_RESTART = 0x80;
++    static constexpr uint8_t MODE1_EXTCLK = 0x40;
++    static constexpr uint8_t MODE1_AI = 0x20;
++    static constexpr uint8_t MODE1_SLEEP = 0x10;
++    static constexpr float INTERNAL_CLOCK_HZ = 25e6f;
++    static constexpr float EXTERNAL_CLOCK_HZ = 24.576e6f;
++
++    uint16_t compute_pulse_us(uint8_t channel) const;
++    void update_pulses();
++
++    uint16_t pulses[16] {};
++    bool extclk_latched;
++
++    static PCA9685 *instance;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_PCA9685_ENABLED
+-- 
+2.56.1
+
