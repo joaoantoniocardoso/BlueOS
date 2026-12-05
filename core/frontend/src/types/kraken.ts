@@ -119,3 +119,9 @@ export interface ProgressEvent {
         response: string
     }
 }
+
+export interface KrakenJob {
+    id: string
+    status: 'pending' | 'failed'
+    error: string | null
+}
