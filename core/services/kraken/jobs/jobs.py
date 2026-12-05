@@ -7,6 +7,17 @@ from loguru import logger
 from jobs.exceptions import JobNotFound, JobOperationNotAllowed, JobRequestFailed
 from jobs.models import Job, JobStatus
 
+# The error stays in memory and in every GET /jobs answer. 1 KiB holds an error message, and a Pi does not hold a page.
+MAX_ERROR_BODY_BYTES = 1024
+
+
+async def read_error_body(response: aiohttp.ClientResponse) -> str:
+    try:
+        body = await response.content.readexactly(MAX_ERROR_BODY_BYTES)
+    except asyncio.IncompleteReadError as error:
+        body = error.partial
+    return body.decode(errors="replace")
+
 
 class JobsManager:
     _jobs: List[Job] = []
@@ -28,8 +39,7 @@ class JobsManager:
                         method=job.method, url=f"{self.base_host}/{job.route}", json=job.body
                     ) as response:
                         if response.status >= 400:
-                            body = await response.text(errors="replace")
-                            raise JobRequestFailed(f"HTTP {response.status}: {body}")
+                            raise JobRequestFailed(f"HTTP {response.status}: {await read_error_body(response)}")
                         await response.read()
                         return
                 except Exception as error:
