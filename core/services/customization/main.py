@@ -80,7 +80,6 @@ def to_http_exception(endpoint: Any) -> Any:
         except ValueError as exception:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exception)) from exception
         except Exception as exception:
-            logger.exception("Customization endpoint failed")
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exception)) from exception
 
     return wrapper
@@ -130,7 +129,7 @@ async def save_upload(upload: UploadFile, destination: Path) -> int:
 theme_router = APIRouter(
     prefix="/theme",
     tags=["theme"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
@@ -168,7 +167,7 @@ async def reset_theme() -> None:
 models_router = APIRouter(
     prefix="/models",
     tags=["models"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
@@ -232,7 +231,7 @@ async def delete_model(name: str) -> None:
 branding_router = APIRouter(
     prefix="/branding",
     tags=["branding"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
