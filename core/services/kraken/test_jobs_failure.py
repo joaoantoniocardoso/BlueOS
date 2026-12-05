@@ -1,7 +1,7 @@
 # isort: skip_file
 import sys
 from pathlib import Path
-from typing import Tuple
+from typing import Tuple, Union
 
 import pytest
 
@@ -34,9 +34,9 @@ def make_manager(base_host: str) -> JobsManager:
     return manager
 
 
-async def start_server(status: int, body: str) -> Tuple[web.AppRunner, str]:
+async def start_server(status: int, body: Union[str, bytes]) -> Tuple[web.AppRunner, str]:
     async def handler(_: web.Request) -> web.Response:
-        return web.Response(status=status, text=body)
+        return web.Response(status=status, body=body.encode() if isinstance(body, str) else body)
 
     app = web.Application()
     app.router.add_route("*", "/{tail:.*}", handler)
@@ -133,3 +133,15 @@ async def test_failed_default_install_job_counts_as_not_created() -> None:
     assert not kraken.is_install_default_ext_job_created("__default_install_x")
     JobsManager.add(Job(id="__default_install_y", route="x", method=JobMethod.POST, body={}))
     assert kraken.is_install_default_ext_job_created("__default_install_y")
+
+
+async def test_failed_job_keeps_status_when_body_is_not_utf8() -> None:
+    runner, host = await start_server(500, b"\xff\xfe\xfa bad")
+    try:
+        job = Job(id="j8", route="x", method=JobMethod.POST, body={}, retries=1)
+        await make_manager(host).execute_job(job)
+    finally:
+        await runner.cleanup()
+    assert job.status == JobStatus.FAILED
+    assert "HTTP 500" in str(job.error)
+    assert "bad" in str(job.error)
