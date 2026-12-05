@@ -2,6 +2,7 @@ import {
   ExtensionData,
   ExtensionUploadResponse,
   InstalledExtensionData,
+  KrakenJob,
   Manifest,
   ManifestSource,
   RunningContainer,
@@ -24,6 +25,38 @@ export async function fetchInstalledExtensions(): Promise<InstalledExtensionData
   })
 
   return response.data as InstalledExtensionData[]
+}
+
+const DEFAULT_INSTALL_JOB_PREFIX = '__default_install_'
+
+export function defaultInstallJobExtension(job: KrakenJob): string {
+  return job.id.replace(DEFAULT_INSTALL_JOB_PREFIX, '')
+}
+
+/**
+ * List the jobs that kraken created itself to install a default extension and that failed.
+ * @returns {Promise<KrakenJob[]>}
+ */
+export async function fetchFailedDefaultInstallJobs(): Promise<KrakenJob[]> {
+  const response = await back_axios({
+    method: 'get',
+    url: `${KRAKEN_API_V2_URL}/jobs/`,
+    timeout: 10000,
+  })
+
+  return (response.data as KrakenJob[])
+    .filter((job) => job.status === 'failed' && job.id.startsWith(DEFAULT_INSTALL_JOB_PREFIX))
+}
+
+/**
+ * Delete a job by its id, uses API v2
+ * @param {string} identifier The id of the job
+ */
+export async function deleteJob(identifier: string): Promise<void> {
+  await back_axios({
+    method: 'delete',
+    url: `${KRAKEN_API_V2_URL}/jobs/${encodeURIComponent(identifier)}`,
+  })
 }
 
 /**
@@ -430,6 +463,9 @@ export default {
   fetchConsolidatedManifests,
   fetchExtensionReadme,
   fetchInstalledExtensions,
+  fetchFailedDefaultInstallJobs,
+  defaultInstallJobExtension,
+  deleteJob,
   addManifestSource,
   updateManifestSource,
   deleteManifestSource,
