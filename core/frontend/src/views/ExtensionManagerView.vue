@@ -278,6 +278,18 @@
         <v-icon>mdi-cog</v-icon>
       </v-btn>
     </v-toolbar>
+    <v-alert
+      v-for="job in failed_jobs"
+      :key="job.id"
+      type="error"
+      dismissible
+      class="mt-2 mb-0"
+      data-testid="failed-default-install"
+      @input="dismissFailedJob(job)"
+    >
+      {{ t`Install of default extension failed` }}: {{ failedJobExtension(job) }}
+      <div>{{ job.error }}</div>
+    </v-alert>
     <v-dialog
       v-model="alerter"
       width="30%"
@@ -430,7 +442,7 @@ import PullTracker from '@/utils/pull_tracker'
 import { aggregateStreamingResponse, parseStreamingResponse } from '@/utils/streaming'
 
 import {
-  ExtensionData, ExtensionUploadMetadata, InstalledExtensionData, ProgressEvent,
+  ExtensionData, ExtensionUploadMetadata, InstalledExtensionData, KrakenJob, ProgressEvent,
   RunningContainer, UploadProgressEvent,
 } from '../types/kraken'
 
@@ -522,6 +534,8 @@ export default Vue.extend({
       metrics_interval: 0,
       edited_extension: null as null | InstalledExtensionData & { editing: boolean },
       fetch_installed_ext_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
+      failed_jobs: [] as KrakenJob[],
+      fetch_failed_jobs_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
       fetch_running_containers_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
       fetch_containers_stats_task: new OneMoreTime({ delay: 25000, disposeWith: this }),
       fab_menu: false,
@@ -664,6 +678,7 @@ export default Vue.extend({
   mounted() {
     this.fetchManifest()
     this.fetch_installed_ext_task.setAction(this.fetchInstalledExtensions)
+    this.fetch_failed_jobs_task.setAction(this.fetchFailedJobs)
     this.fetch_running_containers_task.setAction(this.fetchRunningContainers)
     this.fetch_containers_stats_task.setAction(this.fetchContainersStats)
   },
@@ -937,6 +952,24 @@ export default Vue.extend({
         .finally(() => {
           this.dockers_fetch_done = true
         })
+    },
+    async fetchFailedJobs(): Promise<void> {
+      try {
+        this.failed_jobs = await kraken.fetchFailedDefaultInstallJobs()
+      } catch (error) {
+        notifier.pushBackError('EXTENSIONS_FAILED_JOBS_FETCH_FAIL', error)
+      }
+    },
+    failedJobExtension(job: KrakenJob): string {
+      return kraken.defaultInstallJobExtension(job)
+    },
+    async dismissFailedJob(job: KrakenJob): Promise<void> {
+      try {
+        await kraken.deleteJob(job.id)
+        this.failed_jobs = this.failed_jobs.filter((failed) => failed.id !== job.id)
+      } catch (error) {
+        notifier.pushBackError('EXTENSIONS_FAILED_JOB_DELETE_FAIL', error)
+      }
     },
     async showLogs(extension: InstalledExtensionData) {
       this.log_abort_controller = new AbortController()
