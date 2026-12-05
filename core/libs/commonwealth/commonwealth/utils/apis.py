@@ -34,7 +34,7 @@ def _log_route_error(request: Request, summary: str, error: BaseException) -> No
     # Text, not logger.exception: loguru would render the variables of each frame (a 100 MB variable raised the
     # Pi 4 peak from 133 to 418 MB) and pickle the exception object for the enqueue=True sink.
     trace = "".join(traceback.format_exception(error))
-    logger.error(f"{summary} on {request.method} {request.url.path}\n{trace}")
+    logger.error(f"{summary} on {request.method} {request.url.path!r}\n{trace}")
 
 
 class GenericErrorHandlingRoute(APIRoute):

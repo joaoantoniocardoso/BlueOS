@@ -1,6 +1,7 @@
 import asyncio
 import json
 from typing import Any, Dict, Iterator, List, MutableMapping, Tuple
+from urllib.parse import unquote
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -62,6 +63,10 @@ def make_app() -> FastAPI:
     async def unhandled() -> None:
         await failing_step("small")
 
+    @app.get("/named/{name}")
+    async def named(name: str) -> None:
+        await failing_step(name)
+
     @app.get("/chained")
     async def chained() -> None:
         await chained_step()
@@ -82,7 +87,7 @@ def call(app: FastAPI, path: str) -> Tuple[int, Dict[str, Any]]:
     scope = {
         "type": "http",
         "method": "GET",
-        "path": path,
+        "path": unquote(path),
         "raw_path": path.encode(),
         "query_string": b"",
         "headers": [],
@@ -131,7 +136,7 @@ def test_first_log_line_names_route_status_and_detail(records: List[Any]) -> Non
     call(make_app(), "/http-error")
 
     first_line = records[0].splitlines()[0]
-    assert "GET /http-error" in first_line
+    assert "GET '/http-error'" in first_line
     assert "500" in first_line
     assert "http boom" in first_line
 
@@ -140,7 +145,7 @@ def test_first_log_line_keeps_the_detail_short_and_on_one_line(records: List[Any
     call(make_app(), "/http-long-detail")
 
     first_line = records[0].splitlines()[0]
-    assert "GET /http-long-detail" in first_line
+    assert "GET '/http-long-detail'" in first_line
     assert "first" in first_line
     assert len(first_line) < 500
 
@@ -175,7 +180,7 @@ def test_starlette_http_exception_400_keeps_its_status_and_is_not_logged(records
 
 def test_starlette_http_exception_503_keeps_its_status_and_is_logged(records: List[Any]) -> None:
     assert call(make_app(), "/starlette-503") == (503, {"detail": "busy"})
-    assert "GET /starlette-503" in records[0].splitlines()[0]
+    assert "GET '/starlette-503'" in records[0].splitlines()[0]
 
 
 def test_unhandled_error_answer_is_unchanged() -> None:
@@ -198,3 +203,13 @@ def test_log_has_the_whole_chain_of_a_chained_error(records: List[Any]) -> None:
 
 def test_chained_error_answer_is_unchanged() -> None:
     assert call(make_app(), "/chained") == (500, {"detail": "outer inner"})
+
+
+@pytest.mark.parametrize("escaped", ["%0B", "%1B", "%E2%80%A8"])
+def test_control_character_in_request_path_does_not_reach_the_log(records: List[Any], escaped: str) -> None:
+    status, _ = call(make_app(), f"/named/a{escaped}b")
+
+    assert status == 500
+    first_line = str(records[0]).split("\n", 1)[0]
+    assert first_line.isprintable()
+    assert first_line.startswith("Unhandled service exception, answered 500 on GET '/named/a")
