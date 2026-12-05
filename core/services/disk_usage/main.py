@@ -81,7 +81,6 @@ def to_http_exception(endpoint: Any) -> Any:
         except HTTPException as exception:
             raise exception
         except Exception as exception:
-            logger.exception("Disk Usage endpoint failed")
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exception)) from exception
 
     return wrapper
@@ -227,7 +226,7 @@ async def collect_disk_usage(
 disk_router = APIRouter(
     prefix="/disk",
     tags=["disk_usage_v1"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
