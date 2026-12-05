@@ -1,4 +1,4 @@
-"""Records the firmware and SITL for DURATION seconds: ATTITUDE, SIMSTATE, STATUSTEXT, CPU use, bench.
+"""Records the firmware and SITL for DURATION seconds: firmware ATTITUDE (SIMSTATE comes from sitl_mon.py, started with SITL), CPU use, bench.
 usage: record.py OUT_DIR BENCH_BINARY [DURATION]
 Arms at t=0, sends MANUAL_CONTROL yaw (r=400) from t=90 s to t=100 s, disarms at the end."""
 import json, os, subprocess, sys, threading, time, urllib.request
@@ -69,24 +69,8 @@ def sample_cpu(stop, path):
         stop.wait(2)
 
 
-def sample_sitl(stop, path):
-    from pymavlink import mavutil
-    m = mavutil.mavlink_connection("tcp:127.0.0.1:5830")
-    m.mav.request_data_stream_send(1, 1, mavutil.mavlink.MAV_DATA_STREAM_ALL, 10, 1)
-    out = open(path, "w")
-    out.write("t,type,a,b,c\n")
-    while not stop.is_set():
-        msg = m.recv_match(type=["ATTITUDE", "SIMSTATE"], blocking=True, timeout=2)
-        if msg is None:
-            continue
-        tag = "ATT" if msg.get_type() == "ATTITUDE" else "SIM"
-        out.write(f"{time.time()},{tag},{msg.roll},{msg.pitch},{msg.yaw}\n")
-        out.flush()
-
-
 stop = threading.Event()
 threading.Thread(target=sample_cpu, args=(stop, f"{OUT}/cpu.csv"), daemon=True).start()
-threading.Thread(target=sample_sitl, args=(stop, f"{OUT}/sitl_mon.csv"), daemon=True).start()
 
 fw = open(f"{OUT}/fw_att.csv", "w")
 fw.write("t,phase,roll,pitch,yaw,armed\n")
