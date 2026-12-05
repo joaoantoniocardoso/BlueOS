@@ -1,12 +1,19 @@
+import asyncio
 import json
+import os
+import shutil
 import socket
+import tempfile
 from pathlib import Path
 from runpy import run_path
 from typing import Any, Tuple
 from unittest import mock
 from unittest.mock import AsyncMock
 
+import aiodocker
+import aiohttp
 import pytest
+from aiohttp import web
 from utils.chooser import VersionChooser
 from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
@@ -522,3 +529,37 @@ async def test_fetch_remote_tags_sha_dns_error() -> None:
     assert fetch_sha.await_count == 1
     assert {tag.tag for tag in tags} == {"master", "latest"}
     assert all(tag.sha is None for tag in tags)
+
+
+async def test_pull_version_outlasts_the_default_client_timeout() -> None:
+    """aiodocker gives a request a total of 300 s by default. A pull with progress must not stop at that limit."""
+    socket_dir = tempfile.mkdtemp()
+    socket_path = os.path.join(socket_dir, "d.sock")
+
+    async def create(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse()
+        await response.prepare(request)
+        for _ in range(8):
+            await response.write(b'{"status": "Downloading"}\n')
+            await asyncio.sleep(0.05)
+        return response
+
+    async def engine_version(_request: web.Request) -> web.Response:
+        return web.json_response({"ApiVersion": "1.41"})
+
+    app = web.Application()
+    app.router.add_get("/version", engine_version)
+    app.router.add_post("/{version}/images/create", create)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.UnixSite(runner, socket_path).start()
+    try:
+        with mock.patch.object(aiohttp.client, "DEFAULT_TIMEOUT", aiohttp.ClientTimeout(total=0.2, sock_connect=30)):
+            async with aiodocker.Docker(url=f"unix://{socket_path}") as docker_client:
+                response = await VersionChooser(docker_client).pull_version("bluerobotics/blueos-core", "master")
+                chunks = [json.loads(chunk) async for chunk in response.body_iterator]
+    finally:
+        await runner.cleanup()
+        shutil.rmtree(socket_dir, ignore_errors=True)
+
+    assert chunks == [{"status": "Downloading"}] * 8

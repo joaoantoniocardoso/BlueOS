@@ -324,7 +324,7 @@ class Extension:
         reference = f"{self.source.docker}:{self.tag}" + (f"@{self.digest}" if self.digest else "")
         docker_ctx: Any = contextlib.nullcontext(docker) if docker else DockerCtx()
         async with docker_ctx as client:
-            async for line in client.images.pull(reference, auth=docker_auth, stream=True):
+            async for line in client.images.pull(reference, auth=docker_auth, stream=True, timeout=None):
                 yield json.dumps(line).encode("utf-8")
                 # Docker reports pull errors in-band and still ends the stream normally
                 if error := line.get("error") or (line.get("errorDetail", {}) or {}).get("message"):
