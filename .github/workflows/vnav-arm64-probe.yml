@@ -1,0 +1,88 @@
+name: vnav arm64 probe
+
+# Checks if a GitHub-hosted arm64 runner can host the virtual Navigator: BlueOS in docker on the runner itself,
+# CUSE devices, a fake /proc/cpuinfo, /dev/mem and a Pi 4 device tree. Every step only reports, none fails the job.
+
+on:
+  push:
+    branches: [spike/vnav-arm64-probe]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: System
+        run: |
+          uname -a
+          grep PRETTY_NAME /etc/os-release
+          lscpu
+          nproc
+          free -h
+          df -h /
+          head -20 /proc/cpuinfo
+
+      - name: KVM
+        run: |
+          ls -l /dev/kvm || echo "RESULT kvm: none"
+
+      - name: 32-bit arm support
+        run: |
+          lscpu | grep -i "op-mode" || true
+          ls /proc/sys/fs/binfmt_misc/ || true
+          printf 'int main(){return 0;}\n' > t.c
+          if sudo apt-get install -y -qq gcc-arm-linux-gnueabihf >/dev/null 2>&1 \
+              && arm-linux-gnueabihf-gcc -static -o t32 t.c; then
+            ./t32 && echo "RESULT aarch32: runs" || echo "RESULT aarch32: does not run"
+            file t32
+          else
+            echo "RESULT aarch32: could not build a test binary"
+          fi
+
+      - name: CUSE
+        run: |
+          ls -l /dev/cuse /dev/fuse || true
+          modinfo cuse | head -3 || true
+          sudo modprobe cuse && echo "RESULT cuse: modprobe ok" || echo "RESULT cuse: modprobe failed"
+          ls -l /dev/cuse || true
+
+      - name: Docker
+        run: |
+          docker version --format '{{.Server.Version}} {{.Server.Arch}}'
+          docker info 2>/dev/null | grep -i -e "cgroup" -e "storage driver" || true
+
+      - name: Fake /proc/cpuinfo in a container
+        run: |
+          printf 'processor\t: 0\nModel\t\t: Raspberry Pi 4 Model B Rev 1.5\n' > cpuinfo
+          docker run --rm -v "$PWD/cpuinfo:/proc/cpuinfo:ro" alpine cat /proc/cpuinfo \
+            && echo "RESULT cpuinfo bind: ok" || echo "RESULT cpuinfo bind: failed"
+
+      - name: Device tree
+        run: |
+          ls -la /proc/device-tree 2>&1 | head -3 || true
+          ls /sys/firmware/ || true
+          ls /sys/firmware/devicetree/base 2>&1 | head || true
+          if [ -d /sys/firmware/devicetree/base ]; then
+            sudo mount -t tmpfs vnav-dt /sys/firmware/devicetree/base \
+              && sudo mkdir -p /sys/firmware/devicetree/base/soc \
+              && printf '\x7e\x00\x00\x00\x00\x00\x00\x00\xfe\x00\x00\x00\x01\x80\x00\x00' \
+                | sudo tee /sys/firmware/devicetree/base/soc/ranges >/dev/null \
+              && od -A x -t x1 /proc/device-tree/soc/ranges \
+              && docker run --rm --privileged -v /sys/:/sys/ alpine od -A x -t x1 /proc/device-tree/soc/ranges \
+              && echo "RESULT device tree: ok in host and container" || echo "RESULT device tree: failed"
+          else
+            echo "RESULT device tree: no /sys/firmware/devicetree/base"
+          fi
+
+      - name: Fake /dev/mem
+        run: |
+          truncate -s 4263514112 mem
+          sudo mount --bind "$PWD/mem" /dev/mem && ls -l /dev/mem \
+            && docker run --rm --privileged -v /dev/:/dev/ alpine sh -c 'ls -l /dev/mem; stat -c %s /dev/mem' \
+            && echo "RESULT /dev/mem bind: ok" || echo "RESULT /dev/mem bind: failed"
+          sudo umount /dev/mem || true
+
+      - name: Summary
+        if: always()
+        run: echo "See the RESULT lines in each step."
