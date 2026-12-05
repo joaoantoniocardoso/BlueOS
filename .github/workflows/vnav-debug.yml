@@ -1,0 +1,22 @@
+name: vnav debug
+on:
+  push:
+    branches: [spike/vnav-e2e]
+    paths: ['.github/workflows/vnav-debug.yml', '.github/mmap-test.c']
+jobs:
+  debug:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          uname -a; lscpu | head -20; cat /proc/sys/abi/* 2>&1 | head
+          sudo apt-get update -qq; sudo apt-get install -y -qq gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          gcc -o m64 .github/mmap-test.c
+          arm-linux-gnueabihf-gcc -static -o m32 .github/mmap-test.c
+          file m32
+          sudo truncate -s $((0xfe201000)) /var/mem.img
+          L=$(sudo losetup --find --show /var/mem.img); echo $L; ls -l $L
+          sudo ./m64 $L || true
+          sudo ./m32 $L || true
+          sudo ./m64 /var/mem.img || true
+          sudo ./m32 /var/mem.img || true
