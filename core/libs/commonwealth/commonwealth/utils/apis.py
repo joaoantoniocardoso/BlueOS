@@ -39,9 +39,11 @@ class GenericErrorHandlingRoute(APIRoute):
             # fastapi's HTTPException subclasses this; starlette raises the base class directly
             # (e.g. malformed multipart)
             except StarletteHTTPException as error:
+                summary = f"Answered {error.status_code} ({error.detail!r:.300})"
                 if error.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
-                    summary = f"Answered {error.status_code} ({error.detail!r:.300})"
                     logger.exception(f"{summary} on {request.method} {request.url.path}")
+                else:
+                    logger.warning(f"{summary} on {request.method} {request.url.path}")
                 raise error
             except RequestValidationError:
                 raise
