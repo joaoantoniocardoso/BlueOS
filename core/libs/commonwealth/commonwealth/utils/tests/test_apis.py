@@ -58,6 +58,10 @@ def make_app() -> FastAPI:
     async def http_404() -> None:
         raise HTTPException(status_code=404, detail="not here")
 
+    @app.get("/http-409-long-detail")
+    async def http_409_long_detail() -> None:
+        raise HTTPException(status_code=409, detail="first\nsecond " + "x" * 1_000_000)
+
     @app.get("/unhandled")
     async def unhandled() -> None:
         await failing_step("small")
@@ -163,14 +167,47 @@ def test_http_exception_500_answer_is_unchanged() -> None:
     assert call(make_app(), "/http-error") == (500, {"detail": "http boom"})
 
 
-def test_http_exception_404_answer_is_unchanged_and_not_logged(records: List[Any]) -> None:
+def test_http_exception_404_answer_is_unchanged() -> None:
     assert call(make_app(), "/http-missing") == (404, {"detail": "not here"})
-    assert not records
 
 
-def test_starlette_http_exception_400_keeps_its_status_and_is_not_logged(records: List[Any]) -> None:
+def test_http_exception_404_logs_one_warning_line_without_traceback(records: List[Any]) -> None:
+    call(make_app(), "/http-missing")
+
+    assert len(records) == 1
+    assert records[0].record["level"].name == "WARNING"
+    assert records[0].record["exception"] is None
+    assert "Traceback" not in records[0]
+    assert len(records[0].splitlines()) == 1
+    for part in ("GET /http-missing", "404", "not here"):
+        assert part in records[0]
+
+
+def test_starlette_http_exception_400_keeps_its_status() -> None:
     assert call(make_app(), "/starlette-400") == (400, {"detail": "bad body"})
-    assert not records
+
+
+def test_starlette_http_exception_400_logs_one_warning_line(records: List[Any]) -> None:
+    call(make_app(), "/starlette-400")
+
+    assert len(records) == 1
+    assert records[0].record["level"].name == "WARNING"
+    assert "Traceback" not in records[0]
+    assert "GET /starlette-400" in records[0] and "400" in records[0] and "bad body" in records[0]
+
+
+def test_expected_error_log_keeps_the_detail_short_and_on_one_line(records: List[Any]) -> None:
+    call(make_app(), "/http-409-long-detail")
+
+    assert len(records[0].splitlines()) == 1
+    assert len(records[0]) < 500
+
+
+def test_expected_error_log_origin_is_the_route_handler(records: List[Any]) -> None:
+    call(make_app(), "/http-missing")
+
+    assert records[0].record["name"] == "commonwealth.utils.apis"
+    assert records[0].record["function"] == "custom_route_handler"
 
 
 def test_starlette_http_exception_503_keeps_its_status_and_is_logged(records: List[Any]) -> None:
