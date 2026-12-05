@@ -15,7 +15,7 @@ on:
 
 env:
   OUT: /tmp/vnav-out
-  AP_SHA: 372f21f6f5
+  AP_SHA: 372f21f6f5a4d1a6077411f954d63ad8c2c97e86
 
 jobs:
   chain:
