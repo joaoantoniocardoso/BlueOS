@@ -22,6 +22,12 @@ class VirtualNavigator(Protocol):
     def pwm_us(self, channel: int) -> int:
         """The pulse width the PCA9685 gives to channel (0 is SERVO1)"""
 
+    def platform(self) -> str:
+        """The platform ardupilot_manager must report for this Navigator: "navigator" (32-bit userland) or "navigator64"""
+
+    def check_bus_ioctls(self, bits: int) -> list[str]:
+        """Runs one call of each I2C and SPI ioctl as a client of this many bits and returns its PASS and FAIL lines"""
+
     def round_trip_us(self) -> dict[str, dict[str, float]]:
         """The time of one I2C or SPI transfer from a process to the simulated chip, as p50 and p99 per device"""
 

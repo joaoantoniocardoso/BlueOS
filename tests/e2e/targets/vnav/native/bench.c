@@ -1,6 +1,7 @@
 /*
  * Round trip of one forwarded transfer.
  *   bench cuse [n]              I2C_RDWR on /dev/i2c-1 (BMP280 id) and SPI_IOC_MESSAGE on /dev/spidev1.2 (WHO_AM_I)
+ *   bench check                 one call of each ioctl a client uses, with the answers checked; prints the pointer size
  *   bench raw <host> <port> [n] the same two requests, vnav-bridge protocol on a plain TCP socket (no CUSE)
  *   bench stub <port>           server that answers zeros, for a path with no SITL and no QEMU user networking
  * "bad" counts replies that differ from the expected chip id (I2C 0x58, SPI 0x12).
@@ -90,6 +91,55 @@ static int bench_cuse(int n)
     return 0;
 }
 
+static int failures;
+
+static void check(int ok, const char *what)
+{
+    printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+    failures += !ok;
+}
+
+/* A 32-bit build of this runs as a compat client of the 64-bit kernel */
+static int check_ioctls(void)
+{
+    printf("pointer size %zu\n", sizeof(void *));
+    int fd = open("/dev/i2c-1", O_RDWR);
+    if (fd < 0) {
+        perror("open i2c-1");
+        return 1;
+    }
+    unsigned long funcs = 0;
+    check(ioctl(fd, I2C_FUNCS, &funcs) == 0 && (funcs & I2C_FUNC_I2C), "I2C_FUNCS");
+    check(ioctl(fd, I2C_SLAVE, 0x76) == 0, "I2C_SLAVE");
+    struct i2c_smbus_ioctl_data sm;
+    union i2c_smbus_data data = {.word = 0xffff};
+    sm = (struct i2c_smbus_ioctl_data){I2C_SMBUS_READ, 0xD0, I2C_SMBUS_BYTE_DATA, &data};
+    check(ioctl(fd, I2C_SMBUS, &sm) == 0 && data.byte == 0x58, "I2C_SMBUS read byte data, BMP280 id 0x58");
+    sm = (struct i2c_smbus_ioctl_data){I2C_SMBUS_WRITE, 0xD0, I2C_SMBUS_BYTE, NULL};
+    check(ioctl(fd, I2C_SMBUS, &sm) == 0, "I2C_SMBUS write byte");
+    uint8_t reg = 0xD0, id = 0xff;
+    struct i2c_msg m[2] = {{.addr = 0x76, .flags = 0, .len = 1, .buf = &reg},
+                           {.addr = 0x76, .flags = I2C_M_RD, .len = 1, .buf = &id}};
+    struct i2c_rdwr_ioctl_data d = {.msgs = m, .nmsgs = 2};
+    check(ioctl(fd, I2C_RDWR, &d) == 2 && id == 0x58, "I2C_RDWR write 1, read 1, BMP280 id 0x58");
+    close(fd);
+    fd = open("/dev/spidev1.2", O_RDWR);
+    if (fd < 0) {
+        perror("open spidev1.2");
+        return 1;
+    }
+    uint32_t speed = 0;
+    check(ioctl(fd, SPI_IOC_RD_MAX_SPEED_HZ, &speed) == 0 && speed, "SPI_IOC_RD_MAX_SPEED_HZ");
+    uint8_t tx[2] = {0x75 | 0x80, 0}, rx[2] = {0xff, 0xff};
+    struct spi_ioc_transfer t = {.tx_buf = (uintptr_t)tx, .rx_buf = (uintptr_t)rx, .len = 2};
+    check(ioctl(fd, SPI_IOC_MESSAGE(1), &t) == 2 && rx[1] == 0x12, "SPI_IOC_MESSAGE(1) full duplex, WHO_AM_I 0x12");
+    struct spi_ioc_transfer t2[2] = {{.tx_buf = (uintptr_t)tx, .len = 1}, {.rx_buf = (uintptr_t)rx, .len = 1}};
+    rx[0] = 0xff;
+    check(ioctl(fd, SPI_IOC_MESSAGE(2), t2) == 2 && rx[0] == 0x12, "SPI_IOC_MESSAGE(2) write then read, WHO_AM_I 0x12");
+    close(fd);
+    return failures;
+}
+
 static int bench_raw(const char *host, int port, int n)
 {
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
@@ -175,10 +225,12 @@ int main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "cuse"))
         return bench_cuse(argc > 2 ? atoi(argv[2]) : 5000);
+    if (argc >= 2 && !strcmp(argv[1], "check"))
+        return check_ioctls();
     if (argc >= 4 && !strcmp(argv[1], "raw"))
         return bench_raw(argv[2], atoi(argv[3]), argc > 4 ? atoi(argv[4]) : 5000);
     if (argc >= 3 && !strcmp(argv[1], "stub"))
         return stub(atoi(argv[2]));
-    fprintf(stderr, "usage: bench cuse [n] | raw <host> <port> [n] | stub <port>\n");
+    fprintf(stderr, "usage: bench cuse [n] | check | raw <host> <port> [n] | stub <port>\n");
     return 1;
 }

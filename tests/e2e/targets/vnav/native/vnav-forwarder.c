@@ -30,6 +30,19 @@ static int sock = -1;
 static uint8_t spi_mode, spi_lsb, spi_bits = 8;
 static uint32_t spi_speed = 500000;
 
+/* What a 32-bit client sends to a 64-bit kernel: the same structs with 32-bit pointers */
+struct compat_i2c_msg {
+    uint16_t addr, flags, len;
+    uint32_t buf;
+};
+struct compat_i2c_rdwr_ioctl_data {
+    uint32_t msgs, nmsgs;
+};
+struct compat_i2c_smbus_ioctl_data {
+    uint8_t read_write, command;
+    uint32_t size, data;
+};
+
 struct fd_state {
     uint16_t addr;
     int tenbit;
@@ -138,16 +151,23 @@ static void reply(fuse_req_t req, int status, const uint8_t *rx, size_t rxlen)
 }
 
 static void i2c_smbus(fuse_req_t req, struct fd_state *st, void *arg, const char *in_buf, size_t in_bufsz,
-                      size_t out_bufsz)
+                      size_t out_bufsz, int compat)
 {
     struct i2c_smbus_ioctl_data sd;
     struct iovec in[2], out[1];
-    if (in_bufsz < sizeof sd) {
-        struct iovec i0 = {arg, sizeof sd};
+    size_t ssz = compat ? sizeof(struct compat_i2c_smbus_ioctl_data) : sizeof sd;
+    if (in_bufsz < ssz) {
+        struct iovec i0 = {arg, ssz};
         retry(req, &i0, 1, NULL, 0);
         return;
     }
-    memcpy(&sd, in_buf, sizeof sd);
+    if (compat) {
+        struct compat_i2c_smbus_ioctl_data c;
+        memcpy(&c, in_buf, sizeof c);
+        sd = (struct i2c_smbus_ioctl_data){c.read_write, c.command, c.size, (void *)(uintptr_t)c.data};
+    } else {
+        memcpy(&sd, in_buf, sizeof sd);
+    }
     if (sd.read_write > 1 || sd.size > I2C_SMBUS_I2C_BLOCK_DATA) {
         fuse_reply_err(req, EINVAL);
         return;
@@ -163,14 +183,14 @@ static void i2c_smbus(fuse_req_t req, struct fd_state *st, void *arg, const char
     }
     size_t dsz = sd.size == I2C_SMBUS_WORD_DATA ? 2 : (nodata ? 0 : 1);
     int rd = sd.read_write == I2C_SMBUS_READ && sd.size != I2C_SMBUS_QUICK;
-    if (dsz && (in_bufsz != sizeof sd + dsz || out_bufsz != (rd ? dsz : 0))) {
-        in[0] = (struct iovec){arg, sizeof sd};
+    if (dsz && (in_bufsz != ssz + dsz || out_bufsz != (rd ? dsz : 0))) {
+        in[0] = (struct iovec){arg, ssz};
         in[1] = (struct iovec){sd.data, dsz};
         out[0] = (struct iovec){sd.data, dsz};
         retry(req, in, 2, rd ? out : NULL, rd ? 1 : 0);
         return;
     }
-    const uint8_t *din = (const uint8_t *)in_buf + sizeof sd;
+    const uint8_t *din = (const uint8_t *)in_buf + ssz;
     uint8_t a = st->addr, w[3], val[2] = {0, 0};
     size_t rlen = 0;
     if (sd.size == I2C_SMBUS_QUICK) {
@@ -205,7 +225,7 @@ static void i2c_smbus(fuse_req_t req, struct fd_state *st, void *arg, const char
 }
 
 static void i2c_ioctl(fuse_req_t req, unsigned cmd, void *arg, struct fuse_file_info *fi, const char *in_buf,
-                      size_t in_bufsz, size_t out_bufsz)
+                      size_t in_bufsz, size_t out_bufsz, int compat)
 {
     struct fd_state *st = (struct fd_state *)fi->fh;
 
@@ -232,11 +252,13 @@ static void i2c_ioctl(fuse_req_t req, unsigned cmd, void *arg, struct fuse_file_
         return;
     case I2C_FUNCS: {
         unsigned long f = I2C_FUNC_I2C | I2C_FUNC_SMBUS_EMUL;
-        struct iovec out = {arg, sizeof f};
-        if (out_bufsz < sizeof f)
+        uint32_t f32 = f; /* the client's unsigned long */
+        size_t fsz = compat ? sizeof f32 : sizeof f;
+        struct iovec out = {arg, fsz};
+        if (out_bufsz < fsz)
             retry(req, NULL, 0, &out, 1);
         else
-            fuse_reply_ioctl(req, 0, &f, sizeof f);
+            fuse_reply_ioctl(req, 0, compat ? (void *)&f32 : (void *)&f, fsz);
         return;
     }
     case I2C_RDWR: {
@@ -245,25 +267,41 @@ static void i2c_ioctl(fuse_req_t req, unsigned cmd, void *arg, struct fuse_file_
         struct iovec in[MAX_IOV], out[I2C_MAX_MSGS];
         int nin = 2, nout = 0;
         size_t w = 0, rsz = 0;
+        size_t hsz = compat ? sizeof(struct compat_i2c_rdwr_ioctl_data) : sizeof d;
+        size_t msz = compat ? sizeof(struct compat_i2c_msg) : sizeof(struct i2c_msg);
 
-        if (in_bufsz < sizeof d) {
-            struct iovec i0 = {arg, sizeof d};
+        if (in_bufsz < hsz) {
+            struct iovec i0 = {arg, hsz};
             retry(req, &i0, 1, NULL, 0);
             return;
         }
-        memcpy(&d, in_buf, sizeof d);
+        if (compat) {
+            struct compat_i2c_rdwr_ioctl_data c;
+            memcpy(&c, in_buf, sizeof c);
+            d = (struct i2c_rdwr_ioctl_data){(void *)(uintptr_t)c.msgs, c.nmsgs};
+        } else {
+            memcpy(&d, in_buf, sizeof d);
+        }
         if (d.nmsgs < 1 || d.nmsgs > I2C_MAX_MSGS) {
             fuse_reply_err(req, EINVAL);
             return;
         }
-        size_t base = sizeof d + d.nmsgs * sizeof(struct i2c_msg);
-        in[0] = (struct iovec){arg, sizeof d};
-        in[1] = (struct iovec){d.msgs, d.nmsgs * sizeof(struct i2c_msg)};
+        size_t base = hsz + d.nmsgs * msz;
+        in[0] = (struct iovec){arg, hsz};
+        in[1] = (struct iovec){d.msgs, d.nmsgs * msz};
         if (in_bufsz < base) {
             retry(req, in, 2, NULL, 0);
             return;
         }
-        memcpy(m, in_buf + sizeof d, d.nmsgs * sizeof(struct i2c_msg));
+        for (unsigned i = 0; i < d.nmsgs; i++) {
+            if (compat) {
+                struct compat_i2c_msg c;
+                memcpy(&c, in_buf + hsz + i * msz, sizeof c);
+                m[i] = (struct i2c_msg){c.addr, c.flags, c.len, (void *)(uintptr_t)c.buf};
+            } else {
+                memcpy(&m[i], in_buf + hsz + i * msz, sizeof m[i]);
+            }
+        }
         for (unsigned i = 0; i < d.nmsgs; i++) {
             if (m[i].len > 8192 || (m[i].flags & I2C_M_RECV_LEN)) {
                 fuse_reply_err(req, EINVAL);
@@ -300,7 +338,7 @@ static void i2c_ioctl(fuse_req_t req, unsigned cmd, void *arg, struct fuse_file_
         return;
     }
     case I2C_SMBUS:
-        i2c_smbus(req, st, arg, in_buf, in_bufsz, out_bufsz);
+        i2c_smbus(req, st, arg, in_buf, in_bufsz, out_bufsz, compat);
         return;
     default:
         fuse_reply_err(req, ENOTTY);
@@ -416,12 +454,9 @@ static void spi_ioctl(fuse_req_t req, unsigned cmd, void *arg, const char *in_bu
 static void vn_ioctl(fuse_req_t req, int cmd, void *arg, struct fuse_file_info *fi, unsigned flags,
                      const void *in_buf, size_t in_bufsz, size_t out_bufsz)
 {
-    if (flags & FUSE_IOCTL_COMPAT) {
-        fuse_reply_err(req, ENOTTY); /* 32-bit client on a 64-bit kernel: not covered */
-        return;
-    }
+    /* spi_ioc_transfer has the same layout for a 32-bit client: its buffers are already 64 bit */
     if (is_i2c)
-        i2c_ioctl(req, (unsigned)cmd, arg, fi, in_buf, in_bufsz, out_bufsz);
+        i2c_ioctl(req, (unsigned)cmd, arg, fi, in_buf, in_bufsz, out_bufsz, !!(flags & FUSE_IOCTL_COMPAT));
     else
         spi_ioctl(req, (unsigned)cmd, arg, in_buf, in_bufsz, out_bufsz);
 }

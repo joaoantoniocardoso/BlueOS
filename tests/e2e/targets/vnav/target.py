@@ -12,7 +12,7 @@ from pathlib import Path
 
 from blueos.core import BlueOS
 from features.vehicle import SerialPeer, VirtualNavigator
-from images import BOOTSTRAP, CORE
+from images import BOOTSTRAP, CORE, CORE_PLATFORM
 from targets.sil import docker
 from targets.target import Target
 from targets.vnav.sitl import Sitl
@@ -89,6 +89,16 @@ class VnavVirtualNavigator:
         finally:
             peer.close()
 
+    def platform(self) -> str:
+        # ardupilot_manager looks at the userland of the core, not at the kernel
+        return "navigator" if CORE_PLATFORM == "linux/arm/v7" else "navigator64"
+
+    def check_bus_ioctls(self, bits: int) -> list[str]:
+        binary = BUILD_DIR / ("bench" if bits == 64 else f"bench{bits}")
+        if not binary.exists():
+            raise NotImplementedError(f"{binary.name} was not built, no {bits}-bit compiler on this host")
+        return self.target.shell(f"sudo {binary} check").splitlines()
+
     def round_trip_us(self) -> dict[str, dict[str, float]]:
         result = {}
         for line in self.target.shell(f"sudo {BUILD_DIR}/bench cuse 3000").splitlines():
@@ -130,13 +140,15 @@ class VnavTarget(Target):
         self.sitl.start()
         self.shell(f"sudo {HERE}/setup.sh {BUILD_DIR} {self.run_dir}")
         self.log_chips()
-        for image in (CORE, BOOTSTRAP):
+        for image, platform in ((CORE, CORE_PLATFORM), (BOOTSTRAP, "")):
             # CI loads the core image it built, which no registry has
             if subprocess.run(
                 ["sudo", "docker", "image", "inspect", image], capture_output=True, check=False
             ).returncode:
                 wait_until(
-                    lambda image=image: self.shell(f"sudo docker pull -q {image}"),  # type: ignore[misc]
+                    lambda image=image, platform=platform: self.shell(  # type: ignore[misc]
+                        f"sudo docker pull -q {f'--platform {platform}' if platform else ''} {image}"
+                    ),
                     600,
                     errors=(RuntimeError,),
                     description=f"docker pull {image}",
