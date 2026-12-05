@@ -3,6 +3,7 @@ import time
 from typing import List, Optional
 
 import aiohttp
+from commonwealth.utils.streaming import last_stream_error
 from loguru import logger
 
 from jobs.exceptions import JobNotFound, JobOperationNotAllowed, JobRequestFailed
@@ -43,7 +44,9 @@ class JobsManager:
                     ) as response:
                         if response.status >= 400:
                             raise JobRequestFailed(f"HTTP {response.status}: {await read_error_body(response)}")
-                        await response.read()
+                        if stream_error := await last_stream_error(response.content.iter_any()):
+                            reason = (stream_error.error or "")[:MAX_ERROR_BODY_BYTES]
+                            raise JobRequestFailed(f"HTTP {stream_error.status}: {reason}")
                         return
                 except Exception as error:
                     last_error = f"{type(error).__name__}: {error}"

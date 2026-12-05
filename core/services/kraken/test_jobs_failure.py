@@ -3,7 +3,7 @@ import asyncio
 import sys
 import time
 from pathlib import Path
-from typing import Tuple, Union
+from typing import AsyncGenerator, Callable, Tuple, Union
 
 import pytest
 
@@ -12,6 +12,8 @@ sys.path.insert(0, _KRAKEN_DIR)
 
 from aiohttp import web  # noqa: E402
 from loguru import logger  # noqa: E402
+from commonwealth.utils.apis import StackedHTTPException  # noqa: E402
+from commonwealth.utils.streaming import streamer  # noqa: E402
 from jobs import JobsManager  # noqa: E402
 from jobs.exceptions import JobNotFound  # noqa: E402
 from jobs.models import Job, JobMethod, JobStatus  # noqa: E402
@@ -217,3 +219,77 @@ async def test_expiry_keeps_pending_jobs_and_newer_failures(monkeypatch: pytest.
     JobsManager.add(pending)
     assert JobsManager._failed == [fresh]
     assert JobsManager.get() == [pending, fresh]
+
+
+async def start_streaming_server(
+    make_gen: Callable[[], AsyncGenerator[Union[str, bytes], None]]
+) -> Tuple[web.AppRunner, str]:
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(status=200)
+        await response.prepare(request)
+        async for line in streamer(make_gen()):
+            await response.write(line.encode())
+        return response
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    return runner, f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"  # type: ignore
+
+
+async def run_streamed_job(make_gen: Callable[[], AsyncGenerator[Union[str, bytes], None]], job_id: str) -> Job:
+    runner, host = await start_streaming_server(make_gen)
+    try:
+        job = Job(id=job_id, route="x", method=JobMethod.POST, body={}, retries=1)
+        await make_manager(host).execute_job(job)
+    finally:
+        await runner.cleanup()
+    return job
+
+
+async def test_streamed_error_fragment_fails_the_job() -> None:
+    async def gen() -> AsyncGenerator[Union[str, bytes], None]:
+        yield "pulling layer 1"
+        yield "pulling layer 2"
+        raise RuntimeError("registry refused the image")
+
+    job = await run_streamed_job(gen, "j15")
+    assert job.status == JobStatus.FAILED
+    assert job.error == "JobRequestFailed: HTTP 500: registry refused the image"
+    assert JobsManager.get() == [job]
+
+
+async def test_streamed_stacked_error_keeps_its_status() -> None:
+    async def gen() -> AsyncGenerator[Union[str, bytes], None]:
+        yield "ok"
+        raise StackedHTTPException(409, ValueError("already installed"))
+
+    job = await run_streamed_job(gen, "j16")
+    assert job.status == JobStatus.FAILED
+    assert str(job.error).startswith("JobRequestFailed: HTTP 409: ")
+    assert "already installed" in str(job.error)
+
+
+async def test_streamed_success_is_not_a_failed_job() -> None:
+    async def gen() -> AsyncGenerator[Union[str, bytes], None]:
+        for index in range(50):
+            yield f"layer {index}"
+
+    job = await run_streamed_job(gen, "j17")
+    assert job.status == JobStatus.PENDING
+    assert job.error is None
+    assert not JobsManager.get()
+
+
+async def test_streamed_error_reason_has_a_size_limit() -> None:
+    async def gen() -> AsyncGenerator[Union[str, bytes], None]:
+        yield "start"
+        raise RuntimeError("x" * 100_000)
+
+    job = await run_streamed_job(gen, "j18")
+    assert job.status == JobStatus.FAILED
+    assert str(job.error).startswith("JobRequestFailed: HTTP 500: xxx")
+    assert len(str(job.error)) < 2_000
