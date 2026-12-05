@@ -1,4 +1,5 @@
 import asyncio
+import time
 from typing import List, Optional
 
 import aiohttp
@@ -9,6 +10,8 @@ from jobs.models import Job, JobStatus
 
 # The error stays in memory and in every GET /jobs answer. 1 KiB holds an error message, and a Pi does not hold a page.
 MAX_ERROR_BODY_BYTES = 1024
+# Far longer than a client poll, short enough that failed jobs do not pile up in the RAM of a Pi.
+FAILED_JOB_TTL_SECONDS = 3600
 
 
 async def read_error_body(response: aiohttp.ClientResponse) -> str:
@@ -49,6 +52,7 @@ class JobsManager:
             logger.error(f"Job {job_name} failed to be executed: {last_error}")
             job.status = JobStatus.FAILED
             job.error = last_error
+            job._failed_at = time.monotonic()  # pylint: disable=protected-access
             JobsManager._failed.append(job)
 
     async def start(self) -> None:
@@ -68,12 +72,20 @@ class JobsManager:
         self.base_host = host
 
     @classmethod
+    def _expire_failed(cls) -> None:
+        now = time.monotonic()
+        # pylint: disable-next=protected-access
+        cls._failed = [job for job in cls._failed if now - job._failed_at < FAILED_JOB_TTL_SECONDS]
+
+    @classmethod
     def add(cls, job: Job) -> None:
+        cls._expire_failed()
         cls._failed = [failed for failed in cls._failed if failed.id != job.id]
         cls._jobs.append(job)
 
     @classmethod
     def get(cls) -> List[Job]:
+        cls._expire_failed()
         return ([cls._executing_job] if cls._executing_job else []) + cls._jobs + cls._failed
 
     @classmethod

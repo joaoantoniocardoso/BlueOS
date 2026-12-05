@@ -1,6 +1,7 @@
 # isort: skip_file
 import asyncio
 import sys
+import time
 from pathlib import Path
 from typing import Tuple, Union
 
@@ -12,6 +13,7 @@ sys.path.insert(0, _KRAKEN_DIR)
 from aiohttp import web  # noqa: E402
 from loguru import logger  # noqa: E402
 from jobs import JobsManager  # noqa: E402
+from jobs.exceptions import JobNotFound  # noqa: E402
 from jobs.models import Job, JobMethod, JobStatus  # noqa: E402
 from kraken import Kraken  # noqa: E402
 
@@ -184,3 +186,34 @@ async def test_failed_job_error_has_a_body_sent_in_several_writes() -> None:
     finally:
         await runner.cleanup()
     assert job.error == "JobRequestFailed: HTTP 500: Internal server error"
+
+
+async def test_failed_job_expires_after_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
+    job = Job(id="j10", route="x", method=JobMethod.GET, body=None, retries=1)
+    await make_manager("http://127.0.0.1:1").execute_job(job)
+    failed_at = time.monotonic()
+
+    monkeypatch.setattr(time, "monotonic", lambda: failed_at + 60)
+    assert JobsManager.get() == [job]
+    assert JobsManager.get_by_identifier("j10") is job
+
+    monkeypatch.setattr(time, "monotonic", lambda: failed_at + 2 * 24 * 3600)
+    assert not JobsManager.get()
+    assert not JobsManager._failed
+    with pytest.raises(JobNotFound):
+        JobsManager.get_by_identifier("j10")
+    with pytest.raises(JobNotFound):
+        JobsManager.delete("j10")
+
+
+async def test_expiry_keeps_pending_jobs_and_newer_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    old = Job(id="j11", route="x", method=JobMethod.GET, body=None, retries=1)
+    await make_manager("http://127.0.0.1:1").execute_job(old)
+    start = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: start + 2 * 24 * 3600)
+    fresh = Job(id="j12", route="x", method=JobMethod.GET, body=None, retries=1)
+    await make_manager("http://127.0.0.1:1").execute_job(fresh)
+    pending = Job(id="j13", route="x", method=JobMethod.GET, body=None)
+    JobsManager.add(pending)
+    assert JobsManager._failed == [fresh]
+    assert JobsManager.get() == [pending, fresh]
