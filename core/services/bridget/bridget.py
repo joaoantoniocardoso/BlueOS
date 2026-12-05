@@ -64,7 +64,7 @@ class Bridget:
             data = response.json()
             return [port["name"] for port in data["ports"] if port["name"] is not None]
         except requests.RequestException as e:
-            print(f"Error fetching data: {e}")
+            logging.error(f"Error fetching data: {e}")
             return []
 
     def get_bridges(self) -> List[BridgeFrontendSpec]:
