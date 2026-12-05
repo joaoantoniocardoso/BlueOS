@@ -41,12 +41,12 @@ class GenericErrorHandlingRoute(APIRoute):
             except StarletteHTTPException as error:
                 if error.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
                     summary = f"Answered {error.status_code} ({error.detail!r:.300})"
-                    logger.exception(f"{summary} on {request.method} {request.url.path}")
+                    logger.exception(f"{summary} on {request.method} {request.url.path!r}")
                 raise error
             except RequestValidationError:
                 raise
             except Exception as error:
-                logger.exception(f"Unhandled service exception, answered 500 on {request.method} {request.url.path}")
+                logger.exception(f"Unhandled service exception, answered 500 on {request.method} {request.url.path!r}")
                 error_msg = stack_trace_message(error)
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error_msg) from error
 

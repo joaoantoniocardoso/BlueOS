@@ -1,6 +1,7 @@
 import asyncio
 import json
 from typing import Any, Dict, List, MutableMapping, Tuple
+from urllib.parse import unquote
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -49,6 +50,14 @@ def make_app() -> FastAPI:
     async def unhandled() -> None:
         raise RuntimeError("boom")
 
+    @app.get("/named/{name}")
+    async def named(name: str) -> None:
+        raise RuntimeError(name)
+
+    @app.get("/named-503/{name}")
+    async def named_503(name: str) -> None:
+        raise HTTPException(status_code=503, detail=name)
+
     @app.get("/chained")
     async def chained() -> None:
         await chained_step()
@@ -69,7 +78,7 @@ def call(app: FastAPI, path: str) -> Tuple[int, Dict[str, Any]]:
     scope = {
         "type": "http",
         "method": "GET",
-        "path": path,
+        "path": unquote(path),
         "raw_path": path.encode(),
         "query_string": b"",
         "headers": [],
@@ -89,7 +98,7 @@ def test_first_log_line_names_route_status_and_detail(records: List[Any]) -> Non
     call(make_app(), "/http-error")
 
     first_line = records[0].splitlines()[0]
-    assert "GET /http-error" in first_line
+    assert "GET '/http-error'" in first_line
     assert "500" in first_line
     assert "http boom" in first_line
     assert "HTTPException" in records[0]
@@ -99,7 +108,7 @@ def test_first_log_line_keeps_the_detail_short_and_on_one_line(records: List[Any
     call(make_app(), "/http-long-detail")
 
     first_line = records[0].splitlines()[0]
-    assert "GET /http-long-detail" in first_line
+    assert "GET '/http-long-detail'" in first_line
     assert "first" in first_line
     assert len(first_line) < 500
 
@@ -132,7 +141,7 @@ def test_expected_errors_are_not_logged(records: List[Any], path: str, expected_
 def test_starlette_http_exception_503_is_logged(records: List[Any]) -> None:
     call(make_app(), "/starlette-503")
 
-    assert "GET /starlette-503" in records[0].splitlines()[0]
+    assert "GET '/starlette-503'" in records[0].splitlines()[0]
 
 
 @pytest.mark.parametrize(
@@ -148,3 +157,13 @@ def test_starlette_http_exception_503_is_logged(records: List[Any]) -> None:
 )
 def test_answers_keep_status_and_detail(path: str, expected_status: int, expected_body: Dict[str, Any]) -> None:
     assert call(make_app(), path) == (expected_status, expected_body)
+
+
+@pytest.mark.parametrize("route", ["/named", "/named-503"])
+@pytest.mark.parametrize("escaped", ["%0B", "%1B", "%E2%80%A8"])
+def test_control_character_in_request_path_does_not_reach_the_log(records: List[Any], route: str, escaped: str) -> None:
+    call(make_app(), f"{route}/a{escaped}b")
+
+    first_line = records[0].splitlines()[0]
+    assert first_line.isprintable()
+    assert " on GET '" + route + "/a" in first_line
