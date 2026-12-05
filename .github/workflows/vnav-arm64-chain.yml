@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p $OUT
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential libfuse3-dev pkg-config jq "linux-headers-$(uname -r)" python3-venv
+          sudo apt-get install -y -qq build-essential gdb libfuse3-dev pkg-config jq "linux-headers-$(uname -r)" python3-venv
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q empy==3.3.4 pymavlink pexpect future
 

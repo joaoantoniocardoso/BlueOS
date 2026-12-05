@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); AP=$1; OUT=${OUT:-/tmp/vnav-out}
 mkdir -p "$OUT" "${RUNNER_TEMP:-/tmp}/sitl-run"; cd "${RUNNER_TEMP:-/tmp}/sitl-run"
-SITL_VNAV_PORT=5770 setsid nohup "$AP/build/sitl/bin/ardusub" --model vectored --speedup 1 -I7 \
+SITL_VNAV_PORT=5770 setsid nohup gdb -batch -ex "handle SIGPIPE nostop noprint pass" -ex run -ex bt -ex "info threads" --args "$AP/build/sitl/bin/ardusub" --model vectored --speedup 1 -I7 \
     --defaults "$AP/Tools/autotest/default_params/sub.parm" > "$OUT/sitl.log" 2>&1 < /dev/null &
 echo $! > /tmp/vnav-sitl.pid
 until ss -ltn | grep -q ':5830 '; do sleep 0.2; done
