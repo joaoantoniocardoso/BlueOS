@@ -254,12 +254,13 @@ import Vue, { PropType } from 'vue'
 
 import SpinningLogo from '@/components/common/SpinningLogo.vue'
 import WarningDialog from '@/components/common/WarningDialog.vue'
+import { getContainerStatus } from '@/components/kraken/Utils'
 import settings from '@/libs/settings'
 import system_information from '@/store/system-information'
 import { JSONValue } from '@/types/common'
 import { ExtensionData, InstalledExtensionData } from '@/types/kraken'
 import { Disk } from '@/types/system-information/system'
-import { prettifyDuration, prettifySize } from '@/utils/helper_functions'
+import { prettifySize } from '@/utils/helper_functions'
 
 export default Vue.extend({
   name: 'InstalledExtensionCard',
@@ -400,11 +401,7 @@ export default Vue.extend({
       return 100
     },
     getStatus(): string {
-      const uptime_seconds = this.container?.uptime_seconds
-      if (uptime_seconds !== undefined) {
-        return `Up ${prettifyDuration(uptime_seconds)}`
-      }
-      return this.container?.status ?? 'N/A'
+      return getContainerStatus(this.container)
     },
     handleDisableClick() {
       if (this.is_extension_major_tom) {
