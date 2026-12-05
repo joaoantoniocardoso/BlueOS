@@ -28,7 +28,8 @@ class JobsManager:
                         method=job.method, url=f"{self.base_host}/{job.route}", json=job.body
                     ) as response:
                         if response.status >= 400:
-                            raise JobRequestFailed(f"HTTP {response.status}: {await response.text()}")
+                            body = await response.text(errors="replace")
+                            raise JobRequestFailed(f"HTTP {response.status}: {body}")
                         await response.read()
                         return
                 except Exception as error:
