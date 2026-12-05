@@ -1,7 +1,8 @@
 import json
+import time
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Dict, Optional, cast
+from typing import Any, Callable, Coroutine, Dict, Optional, Tuple, cast
 
 import fastapi.applications as fastapi_applications
 import fastapi.openapi.docs as fastapi_docs
@@ -30,11 +31,28 @@ class PrettyJSONResponse(StarletteResponse):
         ).encode(self.charset)
 
 
+ERROR_LOG_WINDOW_SECONDS = 60
+
+# Error key -> time of its traceback. A page that polls a failing route would write the same traceback on every poll
+# (about 2.5 MB per hour for each open tab).
+_logged_errors: Dict[Tuple[str, str, type, str], float] = {}
+
+
 def _log_route_error(request: Request, summary: str, error: BaseException) -> None:
+    now = time.monotonic()
+    for expired in [key for key, logged_at in _logged_errors.items() if now - logged_at >= ERROR_LOG_WINDOW_SECONDS]:
+        del _logged_errors[expired]
+    where = f"{request.method} {request.url.path}"
+    key = (request.method, request.url.path, type(error), str(error)[:300])
+    if key in _logged_errors:
+        repeat = f"{type(error).__name__}, traceback already logged in the last minute"
+        logger.opt(depth=1).error(f"{summary} on {where}: {repeat}")
+        return
+    _logged_errors[key] = now
     # Text, not logger.exception: loguru would render the variables of each frame (a 100 MB variable raised the
     # Pi 4 peak from 133 to 418 MB) and pickle the exception object for the enqueue=True sink.
     trace = "".join(traceback.format_exception(error))
-    logger.error(f"{summary} on {request.method} {request.url.path}\n{trace}")
+    logger.opt(depth=1).error(f"{summary} on {where}\n{trace}")
 
 
 class GenericErrorHandlingRoute(APIRoute):

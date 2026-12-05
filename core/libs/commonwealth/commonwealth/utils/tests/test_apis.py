@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any, Dict, Iterator, List, MutableMapping, Tuple
 
 import pytest
@@ -7,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .. import apis
 from ..apis import GenericErrorHandlingRoute
 from ..logs import ISO8601_LOG_FORMAT
 
@@ -62,6 +64,16 @@ def make_app() -> FastAPI:
     async def unhandled() -> None:
         await failing_step("small")
 
+    @app.get("/unhandled-twin")
+    async def unhandled_twin() -> None:
+        await failing_step("small")
+
+    reasons = iter(["first reason", "second reason", "second reason"])
+
+    @app.get("/flaky")
+    async def flaky() -> None:
+        raise RuntimeError(next(reasons))
+
     @app.get("/chained")
     async def chained() -> None:
         await chained_step()
@@ -96,6 +108,22 @@ def call(app: FastAPI, path: str) -> Tuple[int, Dict[str, Any]]:
     asyncio.run(app(scope, receive, send))
     body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
     return sent[0]["status"], json.loads(body)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+@pytest.fixture(name="clock", autouse=True)
+def clock_fixture(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    clock = FakeClock()
+    monkeypatch.setattr(apis, "time", SimpleNamespace(monotonic=clock.monotonic), raising=False)
+    monkeypatch.setattr(apis, "_logged_errors", {}, raising=False)
+    return clock
 
 
 @pytest.fixture(name="records")
@@ -198,3 +226,84 @@ def test_log_has_the_whole_chain_of_a_chained_error(records: List[Any]) -> None:
 
 def test_chained_error_answer_is_unchanged() -> None:
     assert call(make_app(), "/chained") == (500, {"detail": "outer inner"})
+
+
+def test_repeated_error_logs_the_traceback_once_and_a_short_line_after(records: List[Any]) -> None:
+    app = make_app()
+    for _ in range(3):
+        assert call(app, "/unhandled") == (500, {"detail": "boom"})
+
+    assert len(records) == 3
+    assert "Traceback" in records[0]
+    for repeat in records[1:]:
+        assert "Traceback" not in repeat
+        assert len(repeat.splitlines()) == 1
+        assert "GET /unhandled" in repeat
+        assert "RuntimeError" in repeat
+
+
+def test_repeated_http_exception_500_logs_a_short_line(records: List[Any]) -> None:
+    app = make_app()
+    call(app, "/http-error")
+    call(app, "/http-error")
+
+    assert "Traceback" in records[0]
+    assert "Traceback" not in records[1]
+    assert "GET /http-error" in records[1]
+    assert "http boom" in records[1]
+
+
+def test_error_logs_the_traceback_again_after_the_window(records: List[Any], clock: FakeClock) -> None:
+    app = make_app()
+    call(app, "/unhandled")
+    clock.now += 61
+    call(app, "/unhandled")
+
+    assert "Traceback" in records[0]
+    assert "Traceback" in records[1]
+
+
+def test_distinct_errors_each_log_their_traceback(records: List[Any]) -> None:
+    app = make_app()
+    call(app, "/unhandled")
+    call(app, "/chained")
+    call(app, "/http-error")
+
+    assert all("Traceback" in record for record in records)
+    assert len(records) == 3
+
+
+def test_same_error_on_another_path_logs_its_own_traceback(records: List[Any]) -> None:
+    app = make_app()
+    call(app, "/unhandled")
+    call(app, "/unhandled-twin")
+
+    assert "Traceback" in records[1]
+    assert "GET /unhandled-twin" in records[1]
+
+
+def test_expired_errors_are_forgotten(clock: FakeClock) -> None:
+    app = make_app()
+    call(app, "/unhandled")
+    call(app, "/chained")
+    clock.now += 61
+    call(app, "/http-error")
+
+    assert len(apis._logged_errors) == 1  # pylint: disable=protected-access
+
+
+def test_log_origin_is_the_route_handler(records: List[Any]) -> None:
+    call(make_app(), "/unhandled")
+
+    assert records[0].record["name"] == "commonwealth.utils.apis"
+    assert records[0].record["function"] == "custom_route_handler"
+
+
+def test_new_error_on_the_same_path_logs_its_own_traceback(records: List[Any]) -> None:
+    app = make_app()
+    for _ in range(3):
+        call(app, "/flaky")
+
+    assert "Traceback" in records[0] and "first reason" in records[0]
+    assert "Traceback" in records[1] and "second reason" in records[1]
+    assert "Traceback" not in records[2]
