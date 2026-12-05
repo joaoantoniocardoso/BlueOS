@@ -22,6 +22,12 @@ class Mavlink2Rest:
         message: dict[str, Any] = answer["message"]
         return message
 
+    def count(self, name: str) -> int:
+        """How many messages of this type mavlink2rest has received"""
+        url = f"{self.url}/vehicles/1/components/1/messages/{name}"
+        count: int = request("GET", url)["status"]["time"]["counter"]
+        return count
+
     def send(self, message: dict[str, Any]) -> None:
         request("POST", self.url, {"header": HEADER, "message": message})
 
@@ -63,6 +69,13 @@ class Mavlink2Rest:
 
     def armed(self) -> bool:
         return bool(self.message("HEARTBEAT")["base_mode"]["bits"] & 128)
+
+    def mode(self) -> int:
+        mode: int = self.message("HEARTBEAT")["custom_mode"]
+        return mode
+
+    def set_mode(self, mode: int) -> None:
+        self.command("MAV_CMD_DO_SET_MODE", 1, mode)
 
     def manual_control(self, x: int = 0, y: int = 0, z: int = 500, r: int = 0) -> None:
         """Surge, sway, heave (500 is neutral) and yaw, each from -1000 to 1000"""
