@@ -12,6 +12,7 @@ on:
     push:
       branches-ignore:
         - 'crowdin/**'
+        - 'spike/vnav-e2e'
       tags:
         - '**'
     schedule:
