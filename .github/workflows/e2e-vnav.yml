@@ -70,7 +70,7 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --assume-yes build-essential gcc-arm-linux-gnueabihf git i2c-tools jq \
+          sudo apt-get install --no-install-recommends --assume-yes build-essential gcc-arm-linux-gnueabihf git i2c-tools jq libc6-dev-armhf-cross \
             libfuse3-dev "linux-headers-$(uname -r)" pkg-config python3-venv
 
       - name: Install the latest version of uv
