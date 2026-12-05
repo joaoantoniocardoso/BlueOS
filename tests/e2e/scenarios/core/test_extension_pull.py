@@ -17,6 +17,8 @@ REGISTRY_PORT, PROXY_PORT = 5000, 5001
 LAYER_BYTES = 12 * 1024 * 1024
 BYTES_PER_SECOND = 100 * 1024
 IDLE_LIMIT_SECONDS = 120
+# The limit runs on the clock of the VM and the test measures on the clock of the host: they differ by a fraction
+CLOCK_MARGIN_SECONDS = 5
 
 
 @pytest.fixture(name="registry", scope="module")
@@ -86,7 +88,7 @@ def install_stream(
 
 def test_stalled_pull_fails_after_the_idle_limit(blueos: BlueOS, registry: str) -> None:
     elapsed, lines = install_stream(blueos, f"{registry}/stall", timeout=IDLE_LIMIT_SECONDS + 60)
-    assert IDLE_LIMIT_SECONDS <= elapsed < IDLE_LIMIT_SECONDS + 40, b"".join(lines)[-500:]
+    assert IDLE_LIMIT_SECONDS - CLOCK_MARGIN_SECONDS <= elapsed < IDLE_LIMIT_SECONDS + 40, b"".join(lines)[-500:]
     assert any(b'"fragment": -1' in line for line in lines), "no heartbeat while Docker was silent"
     assert b"Failed to pull extension" in b"".join(lines)
 
