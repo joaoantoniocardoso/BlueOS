@@ -1,6 +1,7 @@
 import json
+import time
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Dict, Optional, cast
+from typing import Any, Callable, Coroutine, Dict, Optional, Tuple, cast
 
 import fastapi.applications as fastapi_applications
 import fastapi.openapi.docs as fastapi_docs
@@ -29,6 +30,27 @@ class PrettyJSONResponse(StarletteResponse):
         ).encode(self.charset)
 
 
+ERROR_LOG_WINDOW_SECONDS = 60
+
+# Error key -> time of its traceback. A page that polls a failing route would write the same traceback on every poll
+# (about 2.5 MB per hour for each open tab).
+_logged_errors: Dict[Tuple[str, str, type, str], float] = {}
+
+
+def _log_route_error(request: Request, summary: str, error: BaseException) -> None:
+    now = time.monotonic()
+    for expired in [key for key, logged_at in _logged_errors.items() if now - logged_at >= ERROR_LOG_WINDOW_SECONDS]:
+        del _logged_errors[expired]
+    where = f"{request.method} {request.url.path}"
+    key = (request.method, request.url.path, type(error), str(error)[:300])
+    if key in _logged_errors:
+        repeat = f"{type(error).__name__}, traceback already logged in the last minute"
+        logger.opt(depth=1).error(f"{summary} on {where}: {repeat}")
+        return
+    _logged_errors[key] = now
+    logger.opt(depth=1).exception(f"{summary} on {where}")
+
+
 class GenericErrorHandlingRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original_route_handler = super().get_route_handler()
@@ -40,13 +62,12 @@ class GenericErrorHandlingRoute(APIRoute):
             # (e.g. malformed multipart)
             except StarletteHTTPException as error:
                 if error.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
-                    summary = f"Answered {error.status_code} ({error.detail!r:.300})"
-                    logger.exception(f"{summary} on {request.method} {request.url.path}")
+                    _log_route_error(request, f"Answered {error.status_code} ({error.detail!r:.300})", error)
                 raise error
             except RequestValidationError:
                 raise
             except Exception as error:
-                logger.exception(f"Unhandled service exception, answered 500 on {request.method} {request.url.path}")
+                _log_route_error(request, "Unhandled service exception, answered 500", error)
                 error_msg = stack_trace_message(error)
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error_msg) from error
 
