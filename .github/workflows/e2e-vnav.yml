@@ -70,11 +70,17 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --assume-yes build-essential gcc-arm-linux-gnueabihf git i2c-tools jq libc6-dev-armhf-cross \
-            libfuse3-dev "linux-headers-$(uname -r)" pkg-config python3-venv
+          sudo apt-get install --no-install-recommends --assume-yes build-essential gcc-arm-linux-gnueabihf git i2c-tools jq \
+            libc6-dev-armhf-cross libfuse3-dev "linux-headers-$(uname -r)" pkg-config python3-venv
 
       - name: Install the latest version of uv
         uses: astral-sh/setup-uv@v8.0.0
+
+      - name: Describe the runner
+        run: |
+          lscpu | grep --extended-regexp "Model name|Architecture|CPU op-mode|Flags" | cut --characters=1-160
+          grep --max-count=1 "CPU part" /proc/cpuinfo
+          grep --no-messages . /proc/sys/abi/* || true
 
       - name: Download the core image
         if: inputs.core-artifact

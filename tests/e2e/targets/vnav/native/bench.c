@@ -99,6 +99,10 @@ static void check(int ok, const char *what)
     failures += !ok;
 }
 
+/* The ids of the default chips (BMP280, ICM20602) and of the alternative ones (BMP388, LSM6DSV) */
+static int is_i2c_id(int id) { return id == 0x58 || id == 0x50; }
+static int is_spi_id(int id) { return id == 0x12 || id == 0x70; }
+
 /* A 32-bit build of this runs as a compat client of the 64-bit kernel */
 static int check_ioctls(void)
 {
@@ -114,14 +118,14 @@ static int check_ioctls(void)
     struct i2c_smbus_ioctl_data sm;
     union i2c_smbus_data data = {.word = 0xffff};
     sm = (struct i2c_smbus_ioctl_data){I2C_SMBUS_READ, 0xD0, I2C_SMBUS_BYTE_DATA, &data};
-    check(ioctl(fd, I2C_SMBUS, &sm) == 0 && data.byte == 0x58, "I2C_SMBUS read byte data, BMP280 id 0x58");
+    check(ioctl(fd, I2C_SMBUS, &sm) == 0 && is_i2c_id(data.byte), "I2C_SMBUS read byte data, barometer id");
     sm = (struct i2c_smbus_ioctl_data){I2C_SMBUS_WRITE, 0xD0, I2C_SMBUS_BYTE, NULL};
     check(ioctl(fd, I2C_SMBUS, &sm) == 0, "I2C_SMBUS write byte");
     uint8_t reg = 0xD0, id = 0xff;
     struct i2c_msg m[2] = {{.addr = 0x76, .flags = 0, .len = 1, .buf = &reg},
                            {.addr = 0x76, .flags = I2C_M_RD, .len = 1, .buf = &id}};
     struct i2c_rdwr_ioctl_data d = {.msgs = m, .nmsgs = 2};
-    check(ioctl(fd, I2C_RDWR, &d) == 2 && id == 0x58, "I2C_RDWR write 1, read 1, BMP280 id 0x58");
+    check(ioctl(fd, I2C_RDWR, &d) == 2 && is_i2c_id(id), "I2C_RDWR write 1, read 1, barometer id");
     close(fd);
     fd = open("/dev/spidev1.2", O_RDWR);
     if (fd < 0) {
@@ -132,10 +136,10 @@ static int check_ioctls(void)
     check(ioctl(fd, SPI_IOC_RD_MAX_SPEED_HZ, &speed) == 0 && speed, "SPI_IOC_RD_MAX_SPEED_HZ");
     uint8_t tx[2] = {0x75 | 0x80, 0}, rx[2] = {0xff, 0xff};
     struct spi_ioc_transfer t = {.tx_buf = (uintptr_t)tx, .rx_buf = (uintptr_t)rx, .len = 2};
-    check(ioctl(fd, SPI_IOC_MESSAGE(1), &t) == 2 && rx[1] == 0x12, "SPI_IOC_MESSAGE(1) full duplex, WHO_AM_I 0x12");
+    check(ioctl(fd, SPI_IOC_MESSAGE(1), &t) == 2 && is_spi_id(rx[1]), "SPI_IOC_MESSAGE(1) full duplex, WHO_AM_I");
     struct spi_ioc_transfer t2[2] = {{.tx_buf = (uintptr_t)tx, .len = 1}, {.rx_buf = (uintptr_t)rx, .len = 1}};
     rx[0] = 0xff;
-    check(ioctl(fd, SPI_IOC_MESSAGE(2), t2) == 2 && rx[0] == 0x12, "SPI_IOC_MESSAGE(2) write then read, WHO_AM_I 0x12");
+    check(ioctl(fd, SPI_IOC_MESSAGE(2), t2) == 2 && is_spi_id(rx[0]), "SPI_IOC_MESSAGE(2) write then read, WHO_AM_I");
     close(fd);
     return failures;
 }

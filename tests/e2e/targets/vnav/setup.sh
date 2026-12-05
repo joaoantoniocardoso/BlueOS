@@ -40,11 +40,14 @@ for _ in $(seq 50); do
 done
 [ $missing = 0 ] || { echo "the forwarders did not create $DEVICES" >&2; exit 1; }
 
-# The firmware maps the GPIO registers at 0xfe200000
-# The tests drive the input pins by writing the file, so the user who started the target owns it
-truncate -s $((0xfe201000)) "$STATE/mem"
-chown "${SUDO_UID:-0}" "$STATE/mem"
-mountpoint -q /dev/mem || mount --bind "$STATE/mem" /dev/mem
+# The firmware maps the GPIO registers at 0xfe200000 of /dev/mem. A 32-bit process cannot open a regular file that long
+# (EOVERFLOW), a block device has no such limit: a loop device on a sparse file is the memory.
+# The tests drive the input pins by writing it through $STATE/mem, so the user who started the target owns it
+truncate -s $((0xfe201000)) "$STATE/mem.img"
+LOOP=$(losetup --find --show "$STATE/mem.img")
+ln -sf "$LOOP" "$STATE/mem"
+chown "${SUDO_UID:-0}" "$LOOP"
+mountpoint -q /dev/mem || mount --bind "$LOOP" /dev/mem
 
 { cat /proc/cpuinfo; printf 'Hardware\t: BCM2711\nRevision\t: d03115\nModel\t\t: Raspberry Pi 4 Model B Rev 1.5\n'; } \
     > "$STATE/cpuinfo"
