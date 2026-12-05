@@ -1,5 +1,6 @@
 from typing import Any, Dict, List, Set
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from fastapi import APIRouter, Body, HTTPException, status
 from fastapi_versioning import versioned_api_route
 
@@ -9,7 +10,7 @@ from mavlink_proxy.Endpoint import Endpoint, EndpointType
 endpoints_router_v1 = APIRouter(
     prefix="/endpoints",
     tags=["extension_v1"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 

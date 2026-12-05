@@ -11,7 +11,7 @@ from commonwealth.mavlink_comm.exceptions import (
     MavlinkMessageSendFail,
 )
 from commonwealth.mavlink_comm.typedefs import FirmwareInfo, MavlinkVehicleType
-from commonwealth.utils.apis import StackedHTTPException
+from commonwealth.utils.apis import GenericErrorHandlingRoute, StackedHTTPException
 from commonwealth.utils.decorators import single_threaded
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import PlainTextResponse
@@ -33,7 +33,7 @@ from typedefs import (
 
 index_router_v1 = APIRouter(
     tags=["index_v1"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
