@@ -11,8 +11,10 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+
       - name: System
         run: |
           uname -a
@@ -73,6 +75,21 @@ jobs:
               && echo "RESULT device tree: ok in host and container" || echo "RESULT device tree: failed"
           else
             echo "RESULT device tree: no /sys/firmware/devicetree/base"
+          fi
+
+      - name: /proc/device-tree from a kernel module
+        run: |
+          cat /sys/kernel/security/lockdown || true
+          mokutil --sb-state 2>/dev/null || true
+          sudo mkdir -p /run/vnav-dt/soc
+          printf '\x7e\x00\x00\x00\x00\x00\x00\x00\xfe\x00\x00\x00\x01\x80\x00\x00' | sudo tee /run/vnav-dt/soc/ranges >/dev/null
+          if sudo apt-get install -y -qq "linux-headers-$(uname -r)" >/dev/null 2>&1 && make -C vnav/dtlink; then
+            sudo insmod vnav/dtlink/dtlink.ko && ls -la /proc/device-tree \
+              && od -A x -t x1 /proc/device-tree/soc/ranges \
+              && docker run --rm -v /run/vnav-dt:/run/vnav-dt alpine od -A x -t x1 /proc/device-tree/soc/ranges \
+              && echo "RESULT dtlink: ok in host and container" || echo "RESULT dtlink: failed"
+          else
+            echo "RESULT dtlink: could not build the module"
           fi
 
       - name: Fake /dev/mem
