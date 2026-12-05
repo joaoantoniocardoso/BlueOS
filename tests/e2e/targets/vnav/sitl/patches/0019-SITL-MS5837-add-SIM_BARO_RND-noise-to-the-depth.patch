@@ -1,0 +1,33 @@
+From 0bb886524b0a6f038f99e7f41eea8ddbab7e1e8a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 10:00:08 -0300
+Subject: [PATCH 19/21] SITL: MS5837: add SIM_BARO_RND noise to the depth
+
+The model gave the same value on every read while the vehicle did not move.
+AP_Baro_Backend::update_healthy_flag() marks a baro unhealthy when its
+pressure and temperature stay equal for BARO_DATA_CHANGE_TIMEOUT_MS (2 s
+in ArduSub 4.5.3, 20 s in 4.7.x). A real chip has ADC noise, so this
+does not happen on a real board. Add the SIM_BARO_RND noise that
+AP_Baro_SITL adds, taken from instance 0.
+---
+ libraries/SITL/SIM_MS5837.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/libraries/SITL/SIM_MS5837.cpp b/libraries/SITL/SIM_MS5837.cpp
+index 2563dae5a7..126c45ebfe 100644
+--- a/libraries/SITL/SIM_MS5837.cpp
++++ b/libraries/SITL/SIM_MS5837.cpp
+@@ -74,7 +74,9 @@ void MS5837::check_conversion_accuracy(float P_Pa, float Temp_C, uint32_t D1, ui
+ void MS5837::get_pressure_temperature_readings(float &P_Pa, float &Temp_C)
+ {
+     float rho, delta, theta;
+-    AP_Baro::SimpleUnderWaterAtmosphere(-AP::sitl()->state.altitude * 0.001f, rho, delta, theta);
++    // SIM_BARO_RND noise like AP_Baro_SITL: the firmware marks a baro unhealthy when its data stays equal too long
++    const float alt = AP::sitl()->state.altitude + AP::sitl()->baro[0].noise * rand_float();
++    AP_Baro::SimpleUnderWaterAtmosphere(-alt * 0.001f, rho, delta, theta);
+     P_Pa = SSL_AIR_PRESSURE * delta;
+     Temp_C = KELVIN_TO_C(SSL_AIR_TEMPERATURE * theta);
+ }
+-- 
+2.56.1
+

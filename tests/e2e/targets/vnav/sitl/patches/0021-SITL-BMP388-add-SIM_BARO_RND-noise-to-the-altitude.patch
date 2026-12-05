@@ -1,0 +1,33 @@
+From 639ee16e21133653b9b65de520d6ddd12fafa0e6 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 10:00:08 -0300
+Subject: [PATCH 21/21] SITL: BMP388: add SIM_BARO_RND noise to the altitude
+
+The model gave the same value on every read while the vehicle did not move.
+AP_Baro_Backend::update_healthy_flag() marks a baro unhealthy when its
+pressure and temperature stay equal for BARO_DATA_CHANGE_TIMEOUT_MS (2 s
+in ArduSub 4.5.3, 20 s in 4.7.x). A real chip has ADC noise, so this
+does not happen on a real board. Add the SIM_BARO_RND noise that
+AP_Baro_SITL adds, taken from instance 0.
+---
+ libraries/SITL/SIM_BMP388.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/libraries/SITL/SIM_BMP388.cpp b/libraries/SITL/SIM_BMP388.cpp
+index 12072c9f4e..2a55afbb4b 100644
+--- a/libraries/SITL/SIM_BMP388.cpp
++++ b/libraries/SITL/SIM_BMP388.cpp
+@@ -65,7 +65,9 @@ double BMP388::compensate_pressure(uint32_t raw_p, double t) const
+ void BMP388::fill_measurement()
+ {
+     float pressure_pa, temp_k;
+-    AP_Baro::get_pressure_temperature_for_alt_amsl(AP::sitl()->state.altitude, pressure_pa, temp_k);
++    // SIM_BARO_RND noise like AP_Baro_SITL: the firmware marks a baro unhealthy when its data stays equal too long
++    const float alt = AP::sitl()->state.altitude + AP::sitl()->baro[0].noise * rand_float();
++    AP_Baro::get_pressure_temperature_for_alt_amsl(alt, pressure_pa, temp_k);
+     const double want_t = temp_k - C_TO_KELVIN(0);
+ 
+     uint32_t lo = 0, hi = RAW_MAX;
+-- 
+2.56.1
+
