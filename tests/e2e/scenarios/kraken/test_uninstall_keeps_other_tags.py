@@ -10,7 +10,8 @@ from utils.retry import wait_until
 
 IDENTIFIER = "sil.sharedimage"
 REPOSITORY = "silext/sharedimage"
-CONTAINER_PREFIX = "extension-silext_2fsharedimage"
+# Part of the name that old and fixed kraken share: they escape the repository differently
+CONTAINER_NAME_PART = "sharedimage"
 SHARED_TAG = "shared"
 
 
@@ -39,9 +40,10 @@ def install_extension(blueos: BlueOS, body: dict[str, str | bool]) -> None:
 
 
 def require_containers(target: Target, present: bool) -> list[str]:
-    containers = target.shell(f"sudo docker ps -a --filter name={CONTAINER_PREFIX} --format '{{{{.Names}}}}'").split()
+    command = f"sudo docker ps -a --filter name={CONTAINER_NAME_PART} --format '{{{{.Names}}}}'"
+    containers = target.shell(command).split()
     if bool(containers) != present:
-        raise RuntimeError(f"containers {CONTAINER_PREFIX}: {containers}")
+        raise RuntimeError(f"containers {CONTAINER_NAME_PART}: {containers}")
     return containers
 
 
