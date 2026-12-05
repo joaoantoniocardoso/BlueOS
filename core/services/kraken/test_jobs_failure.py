@@ -1,4 +1,5 @@
 # isort: skip_file
+import asyncio
 import sys
 from pathlib import Path
 from typing import Tuple, Union
@@ -15,6 +16,8 @@ from jobs.models import Job, JobMethod, JobStatus  # noqa: E402
 from kraken import Kraken  # noqa: E402
 
 pytestmark = pytest.mark.asyncio
+
+real_sleep = asyncio.sleep
 
 
 @pytest.fixture(autouse=True)
@@ -145,3 +148,39 @@ async def test_failed_job_keeps_status_when_body_is_not_utf8() -> None:
     assert job.status == JobStatus.FAILED
     assert "HTTP 500" in str(job.error)
     assert "bad" in str(job.error)
+
+
+async def test_failed_job_error_has_a_size_limit() -> None:
+    runner, host = await start_server(500, "x" * 5_000_000)
+    try:
+        job = Job(id="j9", route="x", method=JobMethod.POST, body={}, retries=1)
+        await make_manager(host).execute_job(job)
+    finally:
+        await runner.cleanup()
+    assert job.status == JobStatus.FAILED
+    assert str(job.error).startswith("JobRequestFailed: HTTP 500: xxx")
+    assert len(str(job.error)) < 10_000
+
+
+async def test_failed_job_error_has_a_body_sent_in_several_writes() -> None:
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(status=500)
+        await response.prepare(request)
+        for part in (b"Internal ", b"server ", b"error"):
+            await response.write(part)
+            await real_sleep(0.05)
+        return response
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    host = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"  # type: ignore
+    try:
+        job = Job(id="j14", route="x", method=JobMethod.POST, body={}, retries=1)
+        await make_manager(host).execute_job(job)
+    finally:
+        await runner.cleanup()
+    assert job.error == "JobRequestFailed: HTTP 500: Internal server error"
