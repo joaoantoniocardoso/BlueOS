@@ -259,7 +259,7 @@ class Extension:
         # plus a tag asks it for `repo:tag:tag`. One reference parses the same in both.
         reference = f"{self.source.docker}:{self.tag}" + (f"@{self.digest}" if self.digest else "")
         async with DockerCtx() as client:
-            async for line in client.images.pull(reference, auth=docker_auth, stream=True):
+            async for line in client.images.pull(reference, auth=docker_auth, stream=True, timeout=None):
                 # TODO - Plug Error detection from docker image here
                 yield json.dumps(line).encode("utf-8")
             # Make sure to add correct tag if a digest was used since docker messes up the tag
@@ -362,7 +362,7 @@ class Extension:
                         self.lock(self.unique_entry)
 
                         reference = img_name + (f"@{self.digest}" if self.digest else "")
-                        await client.images.pull(reference)
+                        await client.images.pull(reference, timeout=None)
                         # Make sure to add correct tag if a digest was used since docker messes up the tag
                         if self.digest:
                             await client.images.tag(reference, self.source.docker, tag=self.tag)
