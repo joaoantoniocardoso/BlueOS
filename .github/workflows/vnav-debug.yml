@@ -9,14 +9,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
-          sudo apt-get update -qq; sudo apt-get install -y -qq gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
-          gcc -static -o m64 .github/mmap-test.c
-          arm-linux-gnueabihf-gcc -static -o m32 .github/mmap-test.c
           sudo truncate -s $((0xfe201000)) /var/mem.img
           sudo mount --bind /var/mem.img /dev/mem
-          sudo docker pull -q --platform linux/arm/v7 busybox:latest
-          for opts in "" "--privileged" "--privileged -v /dev:/dev"; do
-            echo "=== opts: $opts"
-            sudo docker run --rm --platform linux/arm/v7 $opts -v $PWD/m32:/m32 -v $PWD/m64:/m64 busybox sh -c 'uname -m; ./m32 /dev/mem; /m32 /dev/mem; /m64 /dev/mem' || true
-          done
-          sudo docker run --rm --platform linux/arm/v7 --privileged -v /dev:/dev -v $PWD/m32:/m32 busybox sh -c 'ls -l /dev/mem; stat -c "%s %U" /dev/mem; /m32 /dev/mem' || true
+          mkdir -p /tmp/w; cd /tmp/w
+          curl -sSL -o ardusub https://firmware.ardupilot.org/Sub/stable-4.5.3/navigator/ardusub; chmod +x ardusub
+          mkdir -p /tmp/w/dt/soc; printf '\x7e\x00\x00\x00\x00\x00\x00\x00\xfe\x00\x00\x00\x01\x80\x00\x00' > /tmp/w/dt/soc/ranges
+          { cat /proc/cpuinfo; printf 'Hardware\t: BCM2711\nRevision\t: d03115\nModel\t\t: Raspberry Pi 4 Model B Rev 1.5\n'; } > /tmp/w/cpuinfo
+          sudo docker run --rm --platform linux/arm/v7 --privileged -v /dev:/dev -v /tmp/w:/w -v /tmp/w/cpuinfo:/proc/cpuinfo:ro -v /tmp/w/dt:/run/vnav-dt:ro debian:bookworm-slim sh -c '
+            apt-get update -qq >/dev/null; apt-get install -y -qq strace >/dev/null
+            ls -l /proc/device-tree 2>&1 | head -2
+            timeout 20 strace -f -e trace=openat,open,mmap2,mmap /w/ardusub -A udp:127.0.0.1:8852 --log-directory /tmp --storage-directory /tmp 2>&1 | grep -E "dev/mem|device-tree|mmap2.*MAP_SHARED|RPI|Can|Failed" | head -20' || true
