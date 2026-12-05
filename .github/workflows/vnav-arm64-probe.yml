@@ -92,6 +92,10 @@ jobs:
             echo "RESULT dtlink: could not build the module"
           fi
 
+      - name: CUSE latency, native
+        run: |
+          bash vnav/cuse/run.sh 2>&1 | tail -40 && echo "RESULT cuse bench: done" || echo "RESULT cuse bench: failed"
+
       - name: Fake /dev/mem
         run: |
           truncate -s 4263514112 mem
