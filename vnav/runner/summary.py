@@ -19,7 +19,7 @@ def rows(path):
 # firmware dataflash PM
 try:
     from pymavlink import mavutil
-    bins = sorted(glob.glob(f"{OUT}/*.BIN"), key=os.path.getmtime)
+    bins = sorted(glob.glob(f"{OUT}/**/*.BIN", recursive=True), key=os.path.getmtime)
     if bins:
         m = mavutil.mavlink_connection(bins[-1])
         pm = []

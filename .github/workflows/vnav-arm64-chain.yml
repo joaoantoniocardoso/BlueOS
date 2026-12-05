@@ -84,7 +84,8 @@ jobs:
       - name: Collect logs
         if: always()
         run: |
-          sudo cp /root/.config/blueos/ardupilot-manager/firmware/logs/*.BIN $OUT/ 2>/dev/null || echo "no BIN"
+          sudo docker exec blueos-core ls -laR /root/.config/ardupilot-manager/firmware/logs 2>&1 | tee $OUT/fwlogs-ls.txt
+          sudo docker cp blueos-core:/root/.config/ardupilot-manager/firmware/logs $OUT/fwlogs || echo "no firmware logs"
           sudo docker exec blueos-core tmux ls 2>&1 | tee $OUT/tmux-ls.txt || true
           for s in $(sudo docker exec blueos-core tmux ls -F '#S' 2>/dev/null); do
             sudo docker exec blueos-core tmux capture-pane -p -S - -t "$s" > "$OUT/pane-$s.txt" 2>&1 || true
