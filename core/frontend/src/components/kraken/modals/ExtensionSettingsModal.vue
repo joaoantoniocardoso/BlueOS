@@ -165,6 +165,7 @@
 </template>
 
 <script lang="ts">
+import axios from 'axios'
 import Vue from 'vue'
 
 import kraken from '@/components/kraken/KrakenManager'
@@ -324,7 +325,7 @@ export default Vue.extend({
 
         this.fetchManifestsSources()
       } catch (error) {
-        if (error.response?.status === 502) {
+        if (axios.isAxiosError(error) && error.response?.status === 502) {
           this.is_operation_url_invalid = true
           return
         }
@@ -356,7 +357,7 @@ export default Vue.extend({
 
         this.fetchManifestsSources()
       } catch (error) {
-        if (error.response?.status === 502) {
+        if (axios.isAxiosError(error) && error.response?.status === 502) {
           this.is_operation_url_invalid = true
           return
         }
