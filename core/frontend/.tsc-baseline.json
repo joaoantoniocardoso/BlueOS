@@ -84,11 +84,6 @@
       "code": "TS2339",
       "count": 2
     },
-    "809f0fb51056514a7c18e29dfdc1f9684ff9c399": {
-      "file": "src/components/wifi/WifiManager.vue",
-      "code": "TS18047",
-      "count": 1
-    },
     "4e4deb327cdf8655250d04b8a7d46b473315ae03": {
       "file": "src/components/wifi/WifiManager.vue",
       "code": "TS18048",

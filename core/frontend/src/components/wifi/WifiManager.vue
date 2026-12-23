@@ -47,7 +47,7 @@
         v-if="current_network"
         connected
         :network="current_network"
-        :ip-address="wifi_status.ip_address"
+        :ip-address="wifi_status?.ip_address"
         @click="openDisconnectionDialog"
       />
 
