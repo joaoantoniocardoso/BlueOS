@@ -9,11 +9,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "8f0d07bfbad959361bf9258122b51545babc5599": {
-      "file": "src/components/app/ReportMenu.vue",
-      "code": "TS2353",
-      "count": 1
-    },
     "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
       "file": "src/components/ethernet/InterfaceCard.vue",
       "code": "TS2339",
