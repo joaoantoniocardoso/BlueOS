@@ -24,11 +24,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "9ac3c957a6cf60e7b2fa88993ed7610327f7c840": {
-      "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
-      "code": "TS2339",
-      "count": 2
-    },
     "4e4deb327cdf8655250d04b8a7d46b473315ae03": {
       "file": "src/components/wifi/WifiManager.vue",
       "code": "TS18048",
