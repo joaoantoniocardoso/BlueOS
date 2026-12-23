@@ -35,6 +35,11 @@ export async function resolveMajorTomAction(hasInternet: boolean): Promise<Major
     return 'install'
   }
 
+  // Kraken enables an extension that it updates
+  if (!installed.enabled) {
+    return 'skip'
+  }
+
   if (installed.tag !== latest.tag) {
     return 'update'
   }
