@@ -41,7 +41,10 @@
             <p class="subtitle-1 text-center ma-0">
               {{ t`Path: ${bridgeSerialInfo.serial_info.by_path}` }}
             </p>
-            <p class="subtitle-1 text-center ma-0">
+            <p
+              v-if="bridgeSerialInfo.serial_info.udev_properties"
+              class="subtitle-1 text-center ma-0"
+            >
               <!-- eslint-disable-next-line max-len -->
               {{ t`Info: ${bridgeSerialInfo.serial_info.udev_properties["ID_VENDOR"]} / ${bridgeSerialInfo.serial_info.udev_properties["ID_MODEL"]}` }}
             </p>

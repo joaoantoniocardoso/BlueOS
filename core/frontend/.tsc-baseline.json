@@ -39,11 +39,6 @@
       "code": "TS2345",
       "count": 2
     },
-    "ac03a78962bb863dd4c7691ef7bab0b44b4f211e": {
-      "file": "src/components/bridges/BridgeCard.vue",
-      "code": "TS18047",
-      "count": 2
-    },
     "03a3f7c35b8283fd31f0e0494ae79d4ffb7cd6fb": {
       "file": "src/components/bridges/BridgeCard.vue",
       "code": "TS7053",
