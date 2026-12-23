@@ -69,11 +69,6 @@
       "code": "TS2305",
       "count": 3
     },
-    "45240559e0110b07757ade14ead770d02656f63b": {
-      "file": "src/components/health/HealthTrayMenu.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "3fe6f78f45db48aaddf652b8978c0eade2b76366": {
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
@@ -277,11 +272,6 @@
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",
-      "count": 1
-    },
-    "4d9654c951606a31f6a20eedc66264b8dc90793b": {
-      "file": "src/plugins/vuetify.ts",
-      "code": "TS7016",
       "count": 1
     },
     "611b1810bd987ae6de92cf2cca5d8ba3dba486e9": {
