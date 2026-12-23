@@ -3,11 +3,5 @@
     "baselineFileVersion": 1,
     "ignoreMessages": true
   },
-  "errors": {
-    "b8bbf2fd498fd71299422ba8e3d70c4b1d8b6e39": {
-      "file": "src/components/system-information/Processes.vue",
-      "code": "TS1117",
-      "count": 1
-    }
-  }
+  "errors": {}
 }
