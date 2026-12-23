@@ -118,7 +118,7 @@ export default Vue.extend({
       show_config_menu: false,
       show_old_messages: false,
       timestamp: new Date(),
-      active_intervals: [] as number[],
+      active_intervals: [] as ReturnType<typeof setInterval>[],
     }
   },
   computed: {
