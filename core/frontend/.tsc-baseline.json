@@ -274,11 +274,6 @@
       "code": "TS2551",
       "count": 3
     },
-    "770f0eeb81903adf425611ba69a2f892613f3d98": {
-      "file": "src/i18n/index.ts",
-      "code": "TS7016",
-      "count": 6
-    },
     "e72075de35003c53185ee30bb0d4af0b9ea23697": {
       "file": "src/main.ts",
       "code": "TS2769",
