@@ -169,11 +169,6 @@
       "code": "TS2554",
       "count": 1
     },
-    "77d0fb94d3be18a25d414586e09aff878837c55d": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS2345",
-      "count": 1
-    },
     "2e9506d63a2c6df25394eeb6dc3fd5a6051bc0a5": {
       "file": "src/components/version-chooser/VersionChooser.vue",
       "code": "TS18046",

@@ -915,7 +915,7 @@ export default Vue.extend({
         })
         .finally(() => { this.deleting = '' })
     },
-    imageIsAvailableLocally(sha: string) : boolean {
+    imageIsAvailableLocally(sha: string | null) : boolean {
       if (!('local' in this.available_versions)) {
         return false
       }
