@@ -169,26 +169,6 @@
       "code": "TS2554",
       "count": 1
     },
-    "108b7670fce576042027b6a213fc6aea983ad130": {
-      "file": "src/components/version-chooser/VersionCard.vue",
-      "code": "TS2339",
-      "count": 33
-    },
-    "77d0fb94d3be18a25d414586e09aff878837c55d": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS2345",
-      "count": 1
-    },
-    "2e9506d63a2c6df25394eeb6dc3fd5a6051bc0a5": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS18046",
-      "count": 2
-    },
-    "65c436c9f93aa607e6c0f99bcee8aa9cf53ccd58": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS18048",
-      "count": 1
-    },
     "809f0fb51056514a7c18e29dfdc1f9684ff9c399": {
       "file": "src/components/wifi/WifiManager.vue",
       "code": "TS18047",

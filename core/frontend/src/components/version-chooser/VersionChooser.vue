@@ -332,6 +332,7 @@
 </template>
 
 <script lang="ts">
+import axios from 'axios'
 import Fuse from 'fuse.js'
 import { gt as sem_ver_greater, SemVer } from 'semver'
 import Vue from 'vue'
@@ -560,7 +561,7 @@ export default Vue.extend({
         })
       } catch (error) {
         // The backend is killed to restart, so a failure without a backend error body is treated as the restart
-        if (error.response?.data?.error) {
+        if (axios.isAxiosError(error) && error.response?.data?.error) {
           notifier.pushError('VERSION_CHOOSER_SET_FAIL', error.response.data.error, true)
           return
         }
@@ -757,7 +758,7 @@ export default Vue.extend({
           timeout: 15 * 60 * 1000, // Wait for 15min
           data: formData,
           onUploadProgress: (event) => {
-            this.upload_percentage = Math.round(100 * (event.loaded / event.total))
+            this.upload_percentage = Math.round(100 * (event.loaded / (event.total ?? NaN)))
           },
         }).finally(() => {
           this.disable_upload_controls = false
@@ -915,7 +916,7 @@ export default Vue.extend({
         })
         .finally(() => { this.deleting = '' })
     },
-    imageIsAvailableLocally(sha: string) : boolean {
+    imageIsAvailableLocally(sha: string | null) : boolean {
       if (!('local' in this.available_versions)) {
         return false
       }
