@@ -24,11 +24,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "0a50d801dfb5792dece694409755c2139af102e0": {
-      "file": "src/one-more-time.ts",
-      "code": "TS2532",
-      "count": 1
-    },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
       "file": "src/utils/major_tom.ts",
       "code": "TS2769",
