@@ -64,7 +64,7 @@ export default Vue.extend({
   name: 'Processes',
   data() {
     return {
-      timer: 0,
+      timer: 0 as number | ReturnType<typeof setInterval>,
       search: null,
       filterHeader: [
         'pid',

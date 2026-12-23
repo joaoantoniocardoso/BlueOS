@@ -164,11 +164,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "73f5af6eb72632d30b82de6e4e2d8619cf619fac": {
-      "file": "src/components/system-information/Processes.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "2b3f4d6b01caf4b4ff3cbbbeef9e1333bd7668df": {
       "file": "src/components/vehiclesetup/MotorDetection.vue",
       "code": "TS2322",
