@@ -169,11 +169,6 @@
       "code": "TS2554",
       "count": 1
     },
-    "65c436c9f93aa607e6c0f99bcee8aa9cf53ccd58": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS18048",
-      "count": 1
-    },
     "809f0fb51056514a7c18e29dfdc1f9684ff9c399": {
       "file": "src/components/wifi/WifiManager.vue",
       "code": "TS18047",

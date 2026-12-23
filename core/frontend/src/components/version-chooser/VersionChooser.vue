@@ -758,7 +758,7 @@ export default Vue.extend({
           timeout: 15 * 60 * 1000, // Wait for 15min
           data: formData,
           onUploadProgress: (event) => {
-            this.upload_percentage = Math.round(100 * (event.loaded / event.total))
+            this.upload_percentage = Math.round(100 * (event.loaded / (event.total ?? NaN)))
           },
         }).finally(() => {
           this.disable_upload_controls = false
