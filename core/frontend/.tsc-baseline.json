@@ -9,11 +9,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
-      "file": "src/components/ethernet/InterfaceCard.vue",
-      "code": "TS2339",
-      "count": 1
-    },
     "3fe6f78f45db48aaddf652b8978c0eade2b76366": {
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
