@@ -142,7 +142,7 @@ export default {
       ] as Rotation[],
       unsupportedRotation: new Rotation('UNSUPPORTED', 0, 0, 0, -1),
       object: undefined as THREE.Object3D | undefined,
-      camera: undefined as THREE.Camera | undefined,
+      camera: undefined as THREE.PerspectiveCamera | undefined,
       scene: undefined as THREE.Scene | undefined,
       renderer: undefined as THREE.WebGLRenderer | undefined,
       vehicle_obj: undefined as THREE.Object3D | undefined,
@@ -358,7 +358,7 @@ export default {
             })
             this.vehicle_obj = gltf.scene
             // Rotate vehicle 90 degrees clockwise around Y axis
-            this.vehicle_obj.rotation.y = THREE.MathUtils.degToRad(90)
+            gltf.scene.rotation.y = THREE.MathUtils.degToRad(90)
             if (this.scene) {
               this.scene.add(gltf.scene)
             }
@@ -366,7 +366,7 @@ export default {
           (progressEvent: ProgressEvent) => {
             console.debug('Loading progress:', progressEvent)
           },
-          (error: ErrorEvent) => {
+          (error: unknown) => {
             console.error('An error occurred while loading the GLB model:', error)
           },
         )
@@ -408,7 +408,7 @@ export default {
             (progressEvent: ProgressEvent) => {
               console.debug('Loading progress:', progressEvent.loaded, progressEvent.total)
             },
-            (error: ErrorEvent) => {
+            (error: unknown) => {
               console.error('An error occurred while loading the GLB model:', error)
             },
           )
