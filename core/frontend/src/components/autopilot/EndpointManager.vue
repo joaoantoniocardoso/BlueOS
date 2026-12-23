@@ -180,7 +180,7 @@ export default Vue.extend({
       tlog_mode: null as string | null,
       updating_router: false,
       heartbeat_expired: false,
-      heartbeat_timeout: null as number | null,
+      heartbeat_timeout: null as ReturnType<typeof setTimeout> | null,
       fetch_available_endpoints_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
       fetch_current_board_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
     }

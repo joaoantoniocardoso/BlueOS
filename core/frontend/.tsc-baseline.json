@@ -34,11 +34,6 @@
       "code": "TS2345",
       "count": 2
     },
-    "4dfdee2009e282b91c2bf9f223d6ef56544686ed": {
-      "file": "src/components/autopilot/EndpointManager.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "97ee2ef021e9597e2f893428de5514cc2229d99b": {
       "file": "src/components/autopilot/MasterEndpointManager.vue",
       "code": "TS2345",
