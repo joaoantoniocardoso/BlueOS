@@ -69,11 +69,6 @@
       "code": "TS2305",
       "count": 3
     },
-    "45240559e0110b07757ade14ead770d02656f63b": {
-      "file": "src/components/health/HealthTrayMenu.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "3fe6f78f45db48aaddf652b8978c0eade2b76366": {
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
@@ -109,11 +104,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "01284cc7b6aa563fbb3281cf972a461de4321df6": {
-      "file": "src/components/kraken/cards/StoreExtensionCard.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "8d964521d257dac25739867ddba9029a9c1e9830": {
       "file": "src/components/kraken/modals/ExtensionSettingsModal.vue",
       "code": "TS18046",
@@ -128,21 +118,6 @@
       "file": "src/components/parameter-editor/ParameterEditor.vue",
       "code": "TS7006",
       "count": 2
-    },
-    "229ea2698a6dcce70da72fda4dee235c0e8bdf1a": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2614",
-      "count": 1
-    },
-    "97a5852c6afb1d6d30208663c17c2401902865c6": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2345",
-      "count": 1
-    },
-    "ddf130bf7ae87824f3c6fd436b664ae05a18b7b2": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS18046",
-      "count": 1
     },
     "fb52c7264a0e3ade9d0e01436d9de498fc0f49ef": {
       "file": "src/components/parameter-editor/ServoFunctionRangeEditor.vue",
@@ -163,16 +138,6 @@
       "file": "src/components/system-information/Processes.vue",
       "code": "TS1117",
       "count": 1
-    },
-    "cf83d83553b9f59c75108c15b4101bed409fa68b": {
-      "file": "src/components/vehiclesetup/OrientationPicker.vue",
-      "code": "TS7016",
-      "count": 1
-    },
-    "8a7fc83aeed7d49475ced0c4ddae7abc94af1a54": {
-      "file": "src/components/vehiclesetup/OrientationPicker.vue",
-      "code": "TS2307",
-      "count": 3
     },
     "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
       "file": "src/components/vehiclesetup/calibration.ts",
@@ -204,20 +169,10 @@
       "code": "TS2339",
       "count": 2
     },
-    "4501ac5bbaf606fe90922ba4831ee23ca55e5545": {
-      "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "9f935c55079babf31075240b482cdb4438b01f75": {
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
       "code": "TS2554",
       "count": 1
-    },
-    "e0fb2c0a2f7b2f0f24e7355fd7209914efcf091e": {
-      "file": "src/components/vehiclesetup/viewers/modelHelper.ts",
-      "code": "TS2307",
-      "count": 2
     },
     "108b7670fce576042027b6a213fc6aea983ad130": {
       "file": "src/components/version-chooser/VersionCard.vue",
@@ -249,11 +204,6 @@
       "code": "TS18048",
       "count": 1
     },
-    "ac59f95a8fde9727ffb50af4548433cc390880db": {
-      "file": "src/components/wizard/DefaultParamLoader.vue",
-      "code": "TS2614",
-      "count": 1
-    },
     "b5c1d40a829fa4279253ab1e602475a0d8c369f1": {
       "file": "src/components/wizard/Wizard.vue",
       "code": "TS2698",
@@ -279,34 +229,9 @@
       "code": "TS2551",
       "count": 3
     },
-    "770f0eeb81903adf425611ba69a2f892613f3d98": {
-      "file": "src/i18n/index.ts",
-      "code": "TS7016",
-      "count": 6
-    },
-    "4eb79b3bef92719f4466c565baacc087dfae4cba": {
-      "file": "src/main.ts",
-      "code": "TS7016",
-      "count": 1
-    },
-    "e72075de35003c53185ee30bb0d4af0b9ea23697": {
-      "file": "src/main.ts",
-      "code": "TS2769",
-      "count": 1
-    },
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",
-      "count": 1
-    },
-    "4d9654c951606a31f6a20eedc66264b8dc90793b": {
-      "file": "src/plugins/vuetify.ts",
-      "code": "TS7016",
-      "count": 2
-    },
-    "27e3a3d1d9e457157fccacc25970ba53ae2a3472": {
-      "file": "src/store/index.ts",
-      "code": "TS7016",
       "count": 1
     },
     "611b1810bd987ae6de92cf2cca5d8ba3dba486e9": {
@@ -317,26 +242,6 @@
     "e73ba8cda23ee226029f77c423cd1dc8ddc9bcd2": {
       "file": "src/types/autopilot/parameter-table.ts",
       "code": "TS2322",
-      "count": 1
-    },
-    "ca031ff05b37fd89e8e39bbbca9d4299fee9e71b": {
-      "file": "src/types/shims-general.ts",
-      "code": "TS2666",
-      "count": 3
-    },
-    "c26f46958bbfec8989cdbf21623fda41cb38aefa": {
-      "file": "src/types/shims-general.ts",
-      "code": "TS2300",
-      "count": 3
-    },
-    "e9959ef2e26d5c35973a2e1d4c140449e7c5f3ea": {
-      "file": "src/types/shims-general.ts",
-      "code": "TS2664",
-      "count": 4
-    },
-    "1625fb41c2711fa3bdf05e03a3ce30152f777b46": {
-      "file": "src/types/shims-general.ts",
-      "code": "TS2665",
       "count": 1
     },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {

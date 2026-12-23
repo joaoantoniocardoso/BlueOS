@@ -35,9 +35,9 @@
 
 <script lang="ts">
 import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader'
-import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { PropType } from 'vue'
 
 import { get_board_model } from '@/components/vehiclesetup/viewers/modelHelper'
@@ -142,7 +142,7 @@ export default {
       ] as Rotation[],
       unsupportedRotation: new Rotation('UNSUPPORTED', 0, 0, 0, -1),
       object: undefined as THREE.Object3D | undefined,
-      camera: undefined as THREE.Camera | undefined,
+      camera: undefined as THREE.PerspectiveCamera | undefined,
       scene: undefined as THREE.Scene | undefined,
       renderer: undefined as THREE.WebGLRenderer | undefined,
       vehicle_obj: undefined as THREE.Object3D | undefined,
@@ -358,7 +358,7 @@ export default {
             })
             this.vehicle_obj = gltf.scene
             // Rotate vehicle 90 degrees clockwise around Y axis
-            this.vehicle_obj.rotation.y = THREE.MathUtils.degToRad(90)
+            gltf.scene.rotation.y = THREE.MathUtils.degToRad(90)
             if (this.scene) {
               this.scene.add(gltf.scene)
             }
@@ -366,7 +366,7 @@ export default {
           (progressEvent: ProgressEvent) => {
             console.debug('Loading progress:', progressEvent)
           },
-          (error: ErrorEvent) => {
+          (error: unknown) => {
             console.error('An error occurred while loading the GLB model:', error)
           },
         )
@@ -408,7 +408,7 @@ export default {
             (progressEvent: ProgressEvent) => {
               console.debug('Loading progress:', progressEvent.loaded, progressEvent.total)
             },
-            (error: ErrorEvent) => {
+            (error: unknown) => {
               console.error('An error occurred while loading the GLB model:', error)
             },
           )

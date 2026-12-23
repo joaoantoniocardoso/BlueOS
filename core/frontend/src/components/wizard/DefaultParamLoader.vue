@@ -87,7 +87,6 @@
 <script lang="ts">
 import { SemVer } from 'semver'
 import Vue, { PropType } from 'vue'
-import { Dictionary } from 'vue-router'
 
 import { fetchParamSets, paramSetsForFirmware } from '@/libs/parameter_repository'
 import { OneMoreTime } from '@/one-more-time'
@@ -95,6 +94,7 @@ import autopilot_data from '@/store/autopilot'
 import autopilot from '@/store/autopilot_manager'
 import { Firmware, firmwareVehicleTypeFromVehicle, Vehicle } from '@/types/autopilot'
 import { printParamWithUnit } from '@/types/autopilot/parameter'
+import { Dictionary } from '@/types/common'
 import { VForm } from '@/types/vuetify'
 
 import { availableFirmwares, fetchCurrentBoard } from '../autopilot/AutopilotManagerUpdater'
