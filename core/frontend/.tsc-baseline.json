@@ -174,11 +174,6 @@
       "code": "TS2307",
       "count": 3
     },
-    "3c26cf9f970f81810c9e931ac6fcdda825a39b78": {
-      "file": "src/components/vehiclesetup/PwmSetup.vue",
-      "code": "TS2322",
-      "count": 3
-    },
     "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
       "file": "src/components/vehiclesetup/calibration.ts",
       "code": "TS2339",
