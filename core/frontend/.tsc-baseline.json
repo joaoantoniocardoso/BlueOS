@@ -164,11 +164,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "2b3f4d6b01caf4b4ff3cbbbeef9e1333bd7668df": {
-      "file": "src/components/vehiclesetup/MotorDetection.vue",
-      "code": "TS2322",
-      "count": 2
-    },
     "cf83d83553b9f59c75108c15b4101bed409fa68b": {
       "file": "src/components/vehiclesetup/OrientationPicker.vue",
       "code": "TS7016",
