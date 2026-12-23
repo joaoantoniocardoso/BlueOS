@@ -34,20 +34,10 @@
       "code": "TS2345",
       "count": 2
     },
-    "4dfdee2009e282b91c2bf9f223d6ef56544686ed": {
-      "file": "src/components/autopilot/EndpointManager.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "97ee2ef021e9597e2f893428de5514cc2229d99b": {
       "file": "src/components/autopilot/MasterEndpointManager.vue",
       "code": "TS2345",
       "count": 2
-    },
-    "468889133338d2ddf128fbee6d7e37167dd43b46": {
-      "file": "src/components/beacon/BeaconTrayMenu.vue",
-      "code": "TS2322",
-      "count": 1
     },
     "ac03a78962bb863dd4c7691ef7bab0b44b4f211e": {
       "file": "src/components/bridges/BridgeCard.vue",
@@ -67,11 +57,6 @@
     "6068ea46f8604d0ab0a327fe94f273bb17bf3c2e": {
       "file": "src/components/cloud/CloudTrayMenu.vue",
       "code": "TS2551",
-      "count": 1
-    },
-    "b3a626eb4ebd4483fa2931e8813c55caf6e2632e": {
-      "file": "src/components/common/DevicePathHelper.vue",
-      "code": "TS2322",
       "count": 1
     },
     "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
@@ -134,11 +119,6 @@
       "code": "TS18046",
       "count": 2
     },
-    "4be6096ee3c04d8dade2fd23b899c164f4e9a7c1": {
-      "file": "src/components/notifications/NotificationManager.vue",
-      "code": "TS2345",
-      "count": 1
-    },
     "9318e3915f8cb7c6d82de4b5bfe8fa378d8a7309": {
       "file": "src/components/parameter-editor/InlineParameterEditor.vue",
       "code": "TS1117",
@@ -152,11 +132,6 @@
     "229ea2698a6dcce70da72fda4dee235c0e8bdf1a": {
       "file": "src/components/parameter-editor/ParameterLoader.vue",
       "code": "TS2614",
-      "count": 1
-    },
-    "3a482c72c121067abdef548f02f1e37b1eb0fbf2": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2322",
       "count": 1
     },
     "97a5852c6afb1d6d30208663c17c2401902865c6": {
@@ -179,11 +154,6 @@
       "code": "TS18048",
       "count": 2
     },
-    "3423d1a8b20954823edaa87a6bbd17a292208e00": {
-      "file": "src/components/system-information/AboutThisSystem.vue",
-      "code": "TS2322",
-      "count": 2
-    },
     "67ef4eb306f846b7b7f01008bd7ba0fe546808f1": {
       "file": "src/components/system-information/Network.vue",
       "code": "TS2551",
@@ -193,16 +163,6 @@
       "file": "src/components/system-information/Processes.vue",
       "code": "TS1117",
       "count": 1
-    },
-    "73f5af6eb72632d30b82de6e4e2d8619cf619fac": {
-      "file": "src/components/system-information/Processes.vue",
-      "code": "TS2322",
-      "count": 1
-    },
-    "2b3f4d6b01caf4b4ff3cbbbeef9e1333bd7668df": {
-      "file": "src/components/vehiclesetup/MotorDetection.vue",
-      "code": "TS2322",
-      "count": 2
     },
     "cf83d83553b9f59c75108c15b4101bed409fa68b": {
       "file": "src/components/vehiclesetup/OrientationPicker.vue",
@@ -214,20 +174,10 @@
       "code": "TS2307",
       "count": 3
     },
-    "3c26cf9f970f81810c9e931ac6fcdda825a39b78": {
-      "file": "src/components/vehiclesetup/PwmSetup.vue",
-      "code": "TS2322",
-      "count": 3
-    },
     "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
       "file": "src/components/vehiclesetup/calibration.ts",
       "code": "TS2339",
       "count": 58
-    },
-    "8967a22ce9666c25964678f624f43613149f35dc": {
-      "file": "src/components/vehiclesetup/configuration/accelerometer/QuickAccelerometerCalibration.vue",
-      "code": "TS2322",
-      "count": 1
     },
     "6f69745ad044c22ba5b29fe38aadf55ddea3cc15": {
       "file": "src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue",
@@ -284,11 +234,6 @@
       "code": "TS18046",
       "count": 2
     },
-    "05601f523ab97b242e14e58100af02db0c1d84ea": {
-      "file": "src/components/version-chooser/VersionChooser.vue",
-      "code": "TS2322",
-      "count": 4
-    },
     "65c436c9f93aa607e6c0f99bcee8aa9cf53ccd58": {
       "file": "src/components/version-chooser/VersionChooser.vue",
       "code": "TS18048",
@@ -308,11 +253,6 @@
       "file": "src/components/wizard/DefaultParamLoader.vue",
       "code": "TS2614",
       "count": 1
-    },
-    "49df320e48032920b4f5c9788ac7f9a0557d5a51": {
-      "file": "src/components/wizard/RequireInternet.vue",
-      "code": "TS2322",
-      "count": 2
     },
     "b5c1d40a829fa4279253ab1e602475a0d8c369f1": {
       "file": "src/components/wizard/Wizard.vue",

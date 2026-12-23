@@ -33,8 +33,8 @@ export default Vue.extend({
   name: 'Processes',
   data() {
     return {
-      timer_unix: 0,
-      timer_model: 0,
+      timer_unix: 0 as number | ReturnType<typeof setInterval>,
+      timer_model: 0 as number | ReturnType<typeof setInterval>,
     }
   },
   computed: {

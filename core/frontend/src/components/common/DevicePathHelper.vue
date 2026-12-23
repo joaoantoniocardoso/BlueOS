@@ -198,7 +198,7 @@ export default Vue.extend({
   mounted() {
     system_information.subscribeSystemInformation(FETCH_TYPES)
     // Wait for svg element to be loaded to set object
-    let id = 0
+    let id: number | ReturnType<typeof setInterval> = 0
     const name = `.${this.svgName}${this.inline ? '-inline' : ''}`
     id = setInterval(() => {
       const element = document?.querySelector(name) as HTMLEmbedElement | null

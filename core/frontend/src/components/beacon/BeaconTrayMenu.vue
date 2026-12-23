@@ -62,7 +62,7 @@ export default Vue.extend({
   name: 'BeaconTrayMenu',
   data() {
     return {
-      probe_timer: 0,
+      probe_timer: 0 as number | ReturnType<typeof setInterval>,
       domains: {} as Dictionary<boolean>,
     }
   },

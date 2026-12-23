@@ -176,7 +176,7 @@ export default Vue.extend({
   data: () => ({
     dialog: false,
     status: status.IDLE,
-    timeout_timer: undefined as undefined | number,
+    timeout_timer: undefined as undefined | ReturnType<typeof setTimeout>,
   }),
   computed: {
     display_status(): boolean {
