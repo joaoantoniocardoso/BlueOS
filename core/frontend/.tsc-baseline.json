@@ -154,11 +154,6 @@
       "code": "TS18048",
       "count": 2
     },
-    "3423d1a8b20954823edaa87a6bbd17a292208e00": {
-      "file": "src/components/system-information/AboutThisSystem.vue",
-      "code": "TS2322",
-      "count": 2
-    },
     "67ef4eb306f846b7b7f01008bd7ba0fe546808f1": {
       "file": "src/components/system-information/Network.vue",
       "code": "TS2551",
