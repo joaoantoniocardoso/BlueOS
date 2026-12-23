@@ -427,7 +427,9 @@ class Helper:
         ports = {
             connection.laddr.port
             for connection in psutil.net_connections("tcp")
-            if connection.status == psutil.CONN_LISTEN and connection.laddr.ip in Helper.LOCALSERVER_CANDIDATES
+            if connection.status == psutil.CONN_LISTEN
+            and connection.laddr
+            and connection.laddr.ip in Helper.LOCALSERVER_CANDIDATES
         }
 
         # If a known service is not within the detected ports, we remove it from the known services

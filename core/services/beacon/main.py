@@ -170,7 +170,7 @@ class Beacon:
             logger.warning(f"Error creating AsyncServiceInfo {service.name} at {interface}: {e}")
             raise e
 
-    def get_filtered_interfaces(self) -> List[psutil._common.snicaddr]:
+    def get_filtered_interfaces(self) -> List[str]:
         """
         Returns interfaces found that are up and filters them using the blacklist in settings
         """
