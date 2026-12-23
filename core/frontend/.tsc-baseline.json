@@ -282,7 +282,7 @@
     "4d9654c951606a31f6a20eedc66264b8dc90793b": {
       "file": "src/plugins/vuetify.ts",
       "code": "TS7016",
-      "count": 2
+      "count": 1
     },
     "611b1810bd987ae6de92cf2cca5d8ba3dba486e9": {
       "file": "src/store/system-information.ts",
