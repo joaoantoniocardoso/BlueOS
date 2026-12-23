@@ -139,11 +139,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
-      "file": "src/components/vehiclesetup/calibration.ts",
-      "code": "TS2339",
-      "count": 58
-    },
     "6f69745ad044c22ba5b29fe38aadf55ddea3cc15": {
       "file": "src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue",
       "code": "TS7015",
