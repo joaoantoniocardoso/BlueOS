@@ -224,11 +224,6 @@
       "code": "TS18048",
       "count": 1
     },
-    "ac59f95a8fde9727ffb50af4548433cc390880db": {
-      "file": "src/components/wizard/DefaultParamLoader.vue",
-      "code": "TS2614",
-      "count": 1
-    },
     "b5c1d40a829fa4279253ab1e602475a0d8c369f1": {
       "file": "src/components/wizard/Wizard.vue",
       "code": "TS2698",
