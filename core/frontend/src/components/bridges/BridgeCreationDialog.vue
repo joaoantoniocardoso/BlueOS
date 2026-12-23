@@ -23,8 +23,8 @@
             :no-data-text="t`No serial ports available`"
             :loading="updating_serial_ports"
             item-text="name"
-            :item-value="(item) => item.by_path ? item.by_path : item.name"
-            :item-disabled="(item) => item.current_user !== null"
+            :item-value="serial_port_value"
+            :item-disabled="is_serial_port_in_use"
             dense
           >
             <template #item="{ item }">
@@ -278,6 +278,12 @@ export default Vue.extend({
     await AutopilotManager.fetchAutopilotSerialConfiguration()
   },
   methods: {
+    serial_port_value(port: SerialPortInfo): string {
+      return port.by_path ? port.by_path : port.name
+    },
+    is_serial_port_in_use(port: SerialPortInfo): boolean {
+      return port.current_user !== null
+    },
     create_time_ago(ms_time: number): string {
       const time_now = new Date().valueOf()
       const creation_time = time_now - ms_time

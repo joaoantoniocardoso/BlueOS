@@ -29,11 +29,6 @@
       "code": "TS2345",
       "count": 2
     },
-    "b652eff663ecb27f810c4512b24d029ea09c704c": {
-      "file": "src/components/bridges/BridgeCreationDialog.vue",
-      "code": "TS7006",
-      "count": 2
-    },
     "6068ea46f8604d0ab0a327fe94f273bb17bf3c2e": {
       "file": "src/components/cloud/CloudTrayMenu.vue",
       "code": "TS2551",
