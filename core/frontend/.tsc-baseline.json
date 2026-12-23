@@ -59,11 +59,6 @@
       "code": "TS2551",
       "count": 1
     },
-    "b3a626eb4ebd4483fa2931e8813c55caf6e2632e": {
-      "file": "src/components/common/DevicePathHelper.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
       "file": "src/components/ethernet/InterfaceCard.vue",
       "code": "TS2339",
