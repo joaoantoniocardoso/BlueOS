@@ -179,11 +179,6 @@
       "code": "TS2339",
       "count": 58
     },
-    "8967a22ce9666c25964678f624f43613149f35dc": {
-      "file": "src/components/vehiclesetup/configuration/accelerometer/QuickAccelerometerCalibration.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "6f69745ad044c22ba5b29fe38aadf55ddea3cc15": {
       "file": "src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue",
       "code": "TS7015",

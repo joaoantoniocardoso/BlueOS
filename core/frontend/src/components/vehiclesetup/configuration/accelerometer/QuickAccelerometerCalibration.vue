@@ -98,7 +98,7 @@ export default {
           confirmation: 1,
         },
       })
-      let timeout = 0
+      let timeout: number | ReturnType<typeof setTimeout> = 0
       this.state = states.CALIBRATION_STARTED
       const ack_listener = mavlink2rest.startListening('COMMAND_ACK').setCallback((message) => {
         if (message?.message?.command?.type === 'MAV_CMD_PREFLIGHT_CALIBRATION') {
