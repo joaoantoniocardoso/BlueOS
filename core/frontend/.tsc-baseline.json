@@ -139,11 +139,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "8a7fc83aeed7d49475ced0c4ddae7abc94af1a54": {
-      "file": "src/components/vehiclesetup/OrientationPicker.vue",
-      "code": "TS2307",
-      "count": 3
-    },
     "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
       "file": "src/components/vehiclesetup/calibration.ts",
       "code": "TS2339",
