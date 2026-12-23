@@ -139,11 +139,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "cf83d83553b9f59c75108c15b4101bed409fa68b": {
-      "file": "src/components/vehiclesetup/OrientationPicker.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "8a7fc83aeed7d49475ced0c4ddae7abc94af1a54": {
       "file": "src/components/vehiclesetup/OrientationPicker.vue",
       "code": "TS2307",
@@ -178,11 +173,6 @@
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
       "code": "TS2339",
       "count": 2
-    },
-    "4501ac5bbaf606fe90922ba4831ee23ca55e5545": {
-      "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
-      "code": "TS7016",
-      "count": 1
     },
     "9f935c55079babf31075240b482cdb4438b01f75": {
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
