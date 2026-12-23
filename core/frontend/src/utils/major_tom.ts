@@ -12,13 +12,15 @@ const KRAKEN_API_V2_URL = '/kraken/v2.0'
 export type MajorTomAction = 'skip' | 'install' | 'update'
 
 export async function fetchMajorTomInstallData(): Promise<InstalledExtensionData> {
-  const response = await axios.get(MAJOR_TOM_INSTALL_URL)
+  const response = await axios.get(MAJOR_TOM_INSTALL_URL, { timeout: 10000 })
   return response.data as InstalledExtensionData
 }
 
 export async function getInstalledMajorTom(): Promise<InstalledExtensionData | undefined> {
   const extensions = await fetchInstalledExtensions()
-  return extensions.find((extension) => extension.identifier === MAJOR_TOM_IDENTIFIER)
+  const installed = extensions.filter((extension) => extension.identifier === MAJOR_TOM_IDENTIFIER)
+  // A failed pull can leave a disabled tag next to the enabled one
+  return installed.find((extension) => extension.enabled) ?? installed[0]
 }
 
 export async function resolveMajorTomAction(hasInternet: boolean): Promise<MajorTomAction> {
@@ -33,6 +35,11 @@ export async function resolveMajorTomAction(hasInternet: boolean): Promise<Major
 
   if (!installed) {
     return 'install'
+  }
+
+  // Kraken enables an extension that it updates
+  if (!installed.enabled) {
+    return 'skip'
   }
 
   if (installed.tag !== latest.tag) {
