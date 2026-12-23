@@ -124,21 +124,6 @@
       "code": "TS7006",
       "count": 2
     },
-    "229ea2698a6dcce70da72fda4dee235c0e8bdf1a": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2614",
-      "count": 1
-    },
-    "97a5852c6afb1d6d30208663c17c2401902865c6": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2345",
-      "count": 1
-    },
-    "ddf130bf7ae87824f3c6fd436b664ae05a18b7b2": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS18046",
-      "count": 1
-    },
     "fb52c7264a0e3ade9d0e01436d9de498fc0f49ef": {
       "file": "src/components/parameter-editor/ServoFunctionRangeEditor.vue",
       "code": "TS7053",
