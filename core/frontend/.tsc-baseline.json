@@ -4,11 +4,6 @@
     "ignoreMessages": true
   },
   "errors": {
-    "9318e3915f8cb7c6d82de4b5bfe8fa378d8a7309": {
-      "file": "src/components/parameter-editor/InlineParameterEditor.vue",
-      "code": "TS1117",
-      "count": 1
-    },
     "b8bbf2fd498fd71299422ba8e3d70c4b1d8b6e39": {
       "file": "src/components/system-information/Processes.vue",
       "code": "TS1117",
