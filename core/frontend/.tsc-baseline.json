@@ -148,11 +148,6 @@
       "file": "src/utils/major_tom.ts",
       "code": "TS2769",
       "count": 1
-    },
-    "3e952b1ebb3729e18bfe73508cab6a7456b778a5": {
-      "file": "src/views/ExtensionManagerView.vue",
-      "code": "TS2683",
-      "count": 1
     }
   }
 }

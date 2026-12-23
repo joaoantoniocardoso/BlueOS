@@ -1126,7 +1126,8 @@ export default Vue.extend({
         }
       }
     },
-    openCreationDialogFromUpload(metadata: ExtensionUploadMetadata | null = this.upload_metadata): void {
+    openCreationDialogFromUpload(): void {
+      const metadata = this.upload_metadata
       if (!metadata) {
         return
       }
