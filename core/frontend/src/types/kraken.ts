@@ -117,6 +117,13 @@ export interface ExtensionUploadMetadata {
     platform?: string
 }
 
+export interface ContainerStats {
+    cpu: number
+    // The backend reports "N/A" when docker gives no value
+    memory: number | string
+    disk: number | string
+}
+
 export interface ExtensionUploadResponse {
     temp_tag: string
     metadata: ExtensionUploadMetadata

@@ -429,7 +429,7 @@ import imageNameMatches from '@/utils/docker_images'
 import PullTracker from '@/utils/pull_tracker'
 
 import {
-  ExtensionData, ExtensionUploadMetadata, InstalledExtensionData, RunningContainer,
+  ContainerStats, ExtensionData, ExtensionUploadMetadata, InstalledExtensionData, RunningContainer,
   StreamProgressEvent, UploadProgressEvent,
 } from '../types/kraken'
 
@@ -516,7 +516,7 @@ export default Vue.extend({
       show_log: false,
       selected_log_extension_identifier: '',
       selected_log_extension_name: '',
-      metrics: {} as Dictionary<{ cpu: number, memory: number}>,
+      metrics: {} as Dictionary<ContainerStats>,
       metrics_interval: 0,
       edited_extension: null as null | InstalledExtensionData & { editing: boolean },
       fetch_installed_ext_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
@@ -845,7 +845,7 @@ export default Vue.extend({
           this.resetPullOutput()
         })
     },
-    metricsFor(extension: InstalledExtensionData): { cpu: number, memory: number} | Record<string, never> {
+    metricsFor(extension: InstalledExtensionData): ContainerStats | Record<string, never> {
       const name = this.getContainerName(extension)?.replace('/', '')
       return name ? this.metrics[name] ?? {} : {}
     },

@@ -34,31 +34,6 @@
       "code": "TS1117",
       "count": 4
     },
-    "7cfa673a4b08aa6864bb2e6233245b68cf1efee6": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2551",
-      "count": 2
-    },
-    "b78ee07961ac653dc21560aaf67a57049c39c920": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2362",
-      "count": 2
-    },
-    "54f0da7fc6cdb55789353932deed44bd52183ebf": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2532",
-      "count": 2
-    },
-    "9e70d2257a7cec018815c192228053f48de33553": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS18048",
-      "count": 1
-    },
-    "b2a581f3dcae4d2fcbf60ef777e82d5069bc6965": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2339",
-      "count": 1
-    },
     "8d964521d257dac25739867ddba9029a9c1e9830": {
       "file": "src/components/kraken/modals/ExtensionSettingsModal.vue",
       "code": "TS18046",
