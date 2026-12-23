@@ -87,6 +87,7 @@
     "wifi-qr-code-generator": "^1.1.1"
   },
   "devDependencies": {
+    "@types/colorthief": "2.6.0",
     "@types/jsdom": "^21.1.7",
     "@typescript-eslint/eslint-plugin": "^5.51.0",
     "@typescript-eslint/parser": "^5.51.0",

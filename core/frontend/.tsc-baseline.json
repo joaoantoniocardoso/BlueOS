@@ -104,11 +104,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "01284cc7b6aa563fbb3281cf972a461de4321df6": {
-      "file": "src/components/kraken/cards/StoreExtensionCard.vue",
-      "code": "TS7016",
-      "count": 1
-    },
     "8d964521d257dac25739867ddba9029a9c1e9830": {
       "file": "src/components/kraken/modals/ExtensionSettingsModal.vue",
       "code": "TS18046",
