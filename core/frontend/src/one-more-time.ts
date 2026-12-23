@@ -38,7 +38,7 @@ export interface OneMoreTimeOptions {
    * Reference to some object instance that can be used as a source to dispose the
    * OneMoreTime instance.
    */
-  disposeWith?: { _isDestroyed?: boolean }
+  disposeWith?: { _isDestroyed?: boolean, $destroy: () => void }
 }
 
 /**
