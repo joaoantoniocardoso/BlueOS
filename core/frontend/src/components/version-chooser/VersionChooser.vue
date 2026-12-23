@@ -332,6 +332,7 @@
 </template>
 
 <script lang="ts">
+import axios from 'axios'
 import Fuse from 'fuse.js'
 import { gt as sem_ver_greater, SemVer } from 'semver'
 import Vue from 'vue'
@@ -560,7 +561,7 @@ export default Vue.extend({
         })
       } catch (error) {
         // The backend is killed to restart, so a failure without a backend error body is treated as the restart
-        if (error.response?.data?.error) {
+        if (axios.isAxiosError(error) && error.response?.data?.error) {
           notifier.pushError('VERSION_CHOOSER_SET_FAIL', error.response.data.error, true)
           return
         }
