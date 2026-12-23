@@ -72,7 +72,7 @@
     "81f167f85dfaf5ff4be83d6de80e014eb1325624": {
       "file": "src/components/vehiclesetup/overview/ParamSets.vue",
       "code": "TS2345",
-      "count": 2
+      "count": 1
     },
     "68f1bd04cc5cd843beb38dde15dbffb3f194fa85": {
       "file": "src/components/vehiclesetup/overview/ParamSets.vue",
