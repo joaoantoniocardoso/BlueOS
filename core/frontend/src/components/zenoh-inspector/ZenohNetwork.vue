@@ -59,7 +59,7 @@
 import {
   QueryTarget, ReplyError, Sample, Session,
 } from '@eclipse-zenoh/zenoh-ts'
-import cytoscape, { Core } from 'cytoscape'
+import cytoscape, { Core, StylesheetStyle } from 'cytoscape'
 import fcose, { FcoseLayoutOptions } from 'cytoscape-fcose'
 import Vue from 'vue'
 
@@ -69,6 +69,7 @@ interface NetworkNode {
   id: string
   whatami: string
   name?: string
+  label?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   metadata?: any
 }
@@ -129,7 +130,7 @@ export default Vue.extend({
             idealEdgeLength: 140,
             packComponents: false,
             nodeRepulsion: 25000,
-          },
+          } as FcoseLayoutOptions,
           style: this.getCytoscapeStyle(),
         }))
 
@@ -170,7 +171,7 @@ export default Vue.extend({
       return elements
     },
 
-    getCytoscapeStyle() {
+    getCytoscapeStyle(): StylesheetStyle[] {
       return [
         {
           selector: 'node',
@@ -296,7 +297,7 @@ export default Vue.extend({
     async queryRouters() {
       try {
         const receiver = await this.session!.get('@/*/router', {
-          target: QueryTarget.BestMatching,
+          target: QueryTarget.BEST_MATCHING,
         })
 
         if (!receiver) {
@@ -377,7 +378,7 @@ export default Vue.extend({
     async queryPeers() {
       try {
         const receiver = await this.session!.get('@/*/peer', {
-          target: QueryTarget.BestMatching,
+          target: QueryTarget.BEST_MATCHING,
         })
 
         if (!receiver) {
@@ -423,7 +424,7 @@ export default Vue.extend({
         const keyexpr = `@/${zid}/${whatami}`
 
         const receiver = await this.session!.get(keyexpr, {
-          target: QueryTarget.BestMatching,
+          target: QueryTarget.BEST_MATCHING,
         })
 
         if (!receiver) {

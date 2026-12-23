@@ -104,9 +104,9 @@
                       v-if="loading || extension.enabled && !container"
                       size="20px"
                     />
-                    <strong v-else-if="getMemoryUsage()?.toFixed">
-                      {{ prettifySize(getMemoryUsage() * getMemoryLimit() * 100) }} /
-                      {{ prettifySize(getMemoryLimit() * total_memory * 0.01) }}
+                    <strong v-else-if="typeof getMemoryUsage() === 'number'">
+                      {{ prettifySize(Number(getMemoryUsage()) * getMemoryLimit() * 100) }} /
+                      {{ prettifySize(getMemoryLimit() * (total_memory ?? NaN) * 0.01) }}
                     </strong>
                     <strong v-else>
                       {{ t`N/A` }}
@@ -129,8 +129,8 @@
                       v-if="loading || extension.enabled && !container"
                       size="20px"
                     />
-                    <strong v-else-if="getDiskUsage()?.toFixed">
-                      {{ prettifySize(getDiskUsage() * main_disk_size * 0.01) }} /
+                    <strong v-else-if="typeof getDiskUsage() === 'number'">
+                      {{ prettifySize(Number(getDiskUsage()) * main_disk_size * 0.01) }} /
                       {{ prettifySize(main_disk_size) }}
                     </strong>
                     <strong v-else>
@@ -252,7 +252,7 @@ import WarningDialog from '@/components/common/WarningDialog.vue'
 import settings from '@/libs/settings'
 import system_information from '@/store/system-information'
 import { JSONValue } from '@/types/common'
-import { ExtensionData, InstalledExtensionData } from '@/types/kraken'
+import { ContainerStats, ExtensionData, InstalledExtensionData } from '@/types/kraken'
 import { Disk } from '@/types/system-information/system'
 import { prettifySize } from '@/utils/helper_functions'
 import { MAJOR_TOM_IDENTIFIER } from '@/utils/major_tom'
@@ -271,7 +271,7 @@ export default Vue.extend({
       default: false,
     },
     metrics: {
-      type: Object as PropType<{cpu: number, memory: string}>,
+      type: Object as PropType<ContainerStats>,
       required: true,
     },
     container: {
@@ -358,13 +358,13 @@ export default Vue.extend({
     getCpuUsage(): number {
       return this.metrics?.cpu
     },
-    getMemoryUsage(): string {
+    getMemoryUsage(): number | string {
       return this.metrics?.memory
     },
-    getDiskUsage(): string {
+    getDiskUsage(): number | string {
       return this.metrics?.disk
     },
-    getMemoryLimit(): number | undefined {
+    getMemoryLimit(): number {
       // Memory limit as a percentage of total system RAM
       const permissions_str = this.extension.user_permissions
         ? this.extension.user_permissions : this.extension.permissions

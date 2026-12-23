@@ -99,7 +99,7 @@ export default class ParametersTable {
     this.fetchMetadata()
   }
 
-  async fetchArduPilotMetadata(): Promise<MetadataFile | string> {
+  async fetchArduPilotMetadata(): Promise<MetadataFile> {
     try {
       const json_metadata_override = '/userdata/metadata_override.json'
       const metadata = await axios.get(json_metadata_override).then(response => response.data as MetadataFile)

@@ -19,46 +19,6 @@
       "code": "TS2322",
       "count": 1
     },
-    "8dab63a29a80670a4746d3a8ac979d26245af707": {
-      "file": "src/components/autopilot/AutopilotSerialConfiguration.vue",
-      "code": "TS7053",
-      "count": 1
-    },
-    "4a31ed8bf20cfbd1a7d2064e699182c368d2da0b": {
-      "file": "src/components/autopilot/AutopilotSerialConfiguration.vue",
-      "code": "TS2339",
-      "count": 11
-    },
-    "739c6f278a4e18c13a0dc4e9d8c26ca9039ed97a": {
-      "file": "src/components/autopilot/EndpointCreationDialog.vue",
-      "code": "TS2345",
-      "count": 2
-    },
-    "97ee2ef021e9597e2f893428de5514cc2229d99b": {
-      "file": "src/components/autopilot/MasterEndpointManager.vue",
-      "code": "TS2345",
-      "count": 2
-    },
-    "ac03a78962bb863dd4c7691ef7bab0b44b4f211e": {
-      "file": "src/components/bridges/BridgeCard.vue",
-      "code": "TS18047",
-      "count": 2
-    },
-    "03a3f7c35b8283fd31f0e0494ae79d4ffb7cd6fb": {
-      "file": "src/components/bridges/BridgeCard.vue",
-      "code": "TS7053",
-      "count": 2
-    },
-    "b652eff663ecb27f810c4512b24d029ea09c704c": {
-      "file": "src/components/bridges/BridgeCreationDialog.vue",
-      "code": "TS7006",
-      "count": 2
-    },
-    "6068ea46f8604d0ab0a327fe94f273bb17bf3c2e": {
-      "file": "src/components/cloud/CloudTrayMenu.vue",
-      "code": "TS2551",
-      "count": 1
-    },
     "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
       "file": "src/components/ethernet/InterfaceCard.vue",
       "code": "TS2339",
@@ -73,41 +33,6 @@
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
       "count": 4
-    },
-    "4e3d3efc8c09d9ae2239e4313ec19614707cd4c0": {
-      "file": "src/components/kraken/KrakenManager.ts",
-      "code": "TS2551",
-      "count": 1
-    },
-    "7cfa673a4b08aa6864bb2e6233245b68cf1efee6": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2551",
-      "count": 2
-    },
-    "b78ee07961ac653dc21560aaf67a57049c39c920": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2362",
-      "count": 2
-    },
-    "54f0da7fc6cdb55789353932deed44bd52183ebf": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2532",
-      "count": 2
-    },
-    "9e70d2257a7cec018815c192228053f48de33553": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS18048",
-      "count": 1
-    },
-    "b2a581f3dcae4d2fcbf60ef777e82d5069bc6965": {
-      "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
-      "code": "TS2339",
-      "count": 1
-    },
-    "8d964521d257dac25739867ddba9029a9c1e9830": {
-      "file": "src/components/kraken/modals/ExtensionSettingsModal.vue",
-      "code": "TS18046",
-      "count": 2
     },
     "9318e3915f8cb7c6d82de4b5bfe8fa378d8a7309": {
       "file": "src/components/parameter-editor/InlineParameterEditor.vue",
@@ -189,21 +114,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "70216596d99bcfe7bfbad09dc10f650dfea5540d": {
-      "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
-      "code": "TS2353",
-      "count": 2
-    },
-    "e271b57245fcfbc4b437578e76d49f3a11b7f444": {
-      "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
-      "code": "TS2322",
-      "count": 1
-    },
-    "24c7985437d1681a8c11e4af152d026b9afc779c": {
-      "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
-      "code": "TS2551",
-      "count": 3
-    },
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",
@@ -214,29 +124,9 @@
       "code": "TS2305",
       "count": 1
     },
-    "e73ba8cda23ee226029f77c423cd1dc8ddc9bcd2": {
-      "file": "src/types/autopilot/parameter-table.ts",
-      "code": "TS2322",
-      "count": 1
-    },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
       "file": "src/utils/major_tom.ts",
       "code": "TS2769",
-      "count": 1
-    },
-    "ab7f7df09752d23b7f6f8a8301d862d1439adf29": {
-      "file": "src/views/Autopilot.vue",
-      "code": "TS2322",
-      "count": 1
-    },
-    "cfc7e0c0a501963702fca7e22f9f40bc5804fb6b": {
-      "file": "src/views/ExtensionManagerView.vue",
-      "code": "TS2322",
-      "count": 1
-    },
-    "3e952b1ebb3729e18bfe73508cab6a7456b778a5": {
-      "file": "src/views/ExtensionManagerView.vue",
-      "code": "TS2683",
       "count": 1
     }
   }
