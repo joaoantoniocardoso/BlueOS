@@ -134,11 +134,6 @@
       "code": "TS2614",
       "count": 1
     },
-    "3a482c72c121067abdef548f02f1e37b1eb0fbf2": {
-      "file": "src/components/parameter-editor/ParameterLoader.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "97a5852c6afb1d6d30208663c17c2401902865c6": {
       "file": "src/components/parameter-editor/ParameterLoader.vue",
       "code": "TS2345",

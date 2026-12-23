@@ -190,7 +190,7 @@ export default Vue.extend({
     param_checkboxes: {} as Dictionary<boolean>,
     select_all: true as boolean | null,
     retries: 0,
-    retry_interval: 0,
+    retry_interval: 0 as number | ReturnType<typeof setInterval>,
     should_open: false,
     error: false as boolean | string,
     writing: false,
