@@ -584,8 +584,8 @@ export default Vue.extend({
     },
 
     async waitForBackendToGoOffline() {
-      let timeout = 0
-      let interval = 0
+      let timeout: number | ReturnType<typeof setTimeout> = 0
+      let interval: number | ReturnType<typeof setInterval> = 0
       return new Promise((resolve, reject) => {
         timeout = setTimeout(
           () => {
@@ -607,8 +607,8 @@ export default Vue.extend({
     },
 
     waitForBackendToGoOnline() {
-      let timeout = 0
-      let interval = 0
+      let timeout: number | ReturnType<typeof setTimeout> = 0
+      let interval: number | ReturnType<typeof setInterval> = 0
       return new Promise((resolve, reject) => {
         timeout = setTimeout(
           () => {
