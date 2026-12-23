@@ -24,11 +24,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "4e4deb327cdf8655250d04b8a7d46b473315ae03": {
-      "file": "src/components/wifi/WifiManager.vue",
-      "code": "TS18048",
-      "count": 1
-    },
     "b5c1d40a829fa4279253ab1e602475a0d8c369f1": {
       "file": "src/components/wizard/Wizard.vue",
       "code": "TS2698",
