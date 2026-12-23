@@ -24,11 +24,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "d64bb8322fa0f72be8ff816cea600039076e9efd": {
-      "file": "src/components/wizard/Wizard.vue",
-      "code": "TS2339",
-      "count": 1
-    },
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",

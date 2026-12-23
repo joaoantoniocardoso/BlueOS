@@ -764,8 +764,8 @@ export default Vue.extend({
       const response = await fetchWithVehicleFallback(`${REPOSITORY_ROOT}/scripts/ardupilot/${script}`)
       return response.text()
     },
-    validateParams(): boolean {
-      return this.$refs.param_loader?.validateParams()
+    validateParams(): boolean | undefined {
+      return (this.$refs.param_loader as InstanceType<typeof DefaultParamLoader> | undefined)?.validateParams()
     },
     async isBoardDetected(): Promise<boolean> {
       try {
