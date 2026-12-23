@@ -279,11 +279,6 @@
       "code": "TS7016",
       "count": 6
     },
-    "4eb79b3bef92719f4466c565baacc087dfae4cba": {
-      "file": "src/main.ts",
-      "code": "TS7016",
-      "count": 1
-    },
     "e72075de35003c53185ee30bb0d4af0b9ea23697": {
       "file": "src/main.ts",
       "code": "TS2769",
