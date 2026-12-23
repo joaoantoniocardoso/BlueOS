@@ -120,7 +120,6 @@ import {
   MagCalStatus, MavCmd, MAVLinkType, MavResult,
 } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
 import autopilot_data from '@/store/autopilot'
-import { Dictionary } from '@/types/common'
 import { deviceId } from '@/utils/deviceid_decoder'
 
 import CalibrationQualityIndicator from './CalibrationQualityIndicator.vue'
@@ -170,7 +169,7 @@ export default {
       state: states.IDLE,
       progress_listener: undefined as Listener | undefined,
       report_listener: undefined as Listener | undefined,
-      fitness: {} as Dictionary<number>,
+      fitness: {} as Record<number, number>,
     }
   },
   computed: {
