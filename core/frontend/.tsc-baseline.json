@@ -79,11 +79,6 @@
       "code": "TS2532",
       "count": 1
     },
-    "611b1810bd987ae6de92cf2cca5d8ba3dba486e9": {
-      "file": "src/store/system-information.ts",
-      "code": "TS2305",
-      "count": 1
-    },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
       "file": "src/utils/major_tom.ts",
       "code": "TS2769",
