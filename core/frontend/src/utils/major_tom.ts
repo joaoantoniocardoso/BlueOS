@@ -18,7 +18,9 @@ export async function fetchMajorTomInstallData(): Promise<InstalledExtensionData
 
 export async function getInstalledMajorTom(): Promise<InstalledExtensionData | undefined> {
   const extensions = await fetchInstalledExtensions()
-  return extensions.find((extension) => extension.identifier === MAJOR_TOM_IDENTIFIER)
+  const installed = extensions.filter((extension) => extension.identifier === MAJOR_TOM_IDENTIFIER)
+  // A failed pull can leave a disabled tag next to the enabled one
+  return installed.find((extension) => extension.enabled) ?? installed[0]
 }
 
 export async function resolveMajorTomAction(hasInternet: boolean): Promise<MajorTomAction> {
