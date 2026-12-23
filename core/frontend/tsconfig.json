@@ -21,6 +21,10 @@
     "paths": {
       "@/*": [
         "src/*"
+      ],
+      // Vue before 2.7.16 exports these files without the extension, so the types that we add to Vue are lost
+      "vue/types/*": [
+        "node_modules/vue/types/*"
       ]
     },
     "lib": [
