@@ -19,11 +19,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "67d0606142a17ed9b0c3386de126594c8e33e852": {
-      "file": "src/components/parameter-editor/ParameterEditor.vue",
-      "code": "TS7006",
-      "count": 2
-    },
     "fb52c7264a0e3ade9d0e01436d9de498fc0f49ef": {
       "file": "src/components/parameter-editor/ServoFunctionRangeEditor.vue",
       "code": "TS7053",

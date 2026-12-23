@@ -17,8 +17,8 @@
       :sort-by="'name'"
       disable-sort
       :custom-filter="() => true"
-      :item-class="(value) => value.item?.readonly ? undefined : 'hand-cursor'"
-      @click:row="(value) => editParam(value.item)"
+      :item-class="row_class"
+      @click:row="edit_row"
     >
       <v-progress-linear
         slot="progress"
@@ -239,6 +239,12 @@ export default Vue.extend({
       if (param.rebootRequired) {
         autopilot_data.setRebootRequired(true)
       }
+    },
+    row_class(row: { item: Parameter }): string | undefined {
+      return row.item?.readonly ? undefined : 'hand-cursor'
+    },
+    edit_row(row: { item: Parameter }) {
+      this.editParam(row.item)
     },
     editParam(param: Parameter) {
       if (param.readonly) {
