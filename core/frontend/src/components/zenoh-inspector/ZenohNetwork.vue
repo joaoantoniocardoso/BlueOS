@@ -59,7 +59,7 @@
 import {
   QueryTarget, ReplyError, Sample, Session,
 } from '@eclipse-zenoh/zenoh-ts'
-import cytoscape, { Core } from 'cytoscape'
+import cytoscape, { Core, StylesheetStyle } from 'cytoscape'
 import fcose, { FcoseLayoutOptions } from 'cytoscape-fcose'
 import Vue from 'vue'
 
@@ -171,7 +171,7 @@ export default Vue.extend({
       return elements
     },
 
-    getCytoscapeStyle() {
+    getCytoscapeStyle(): StylesheetStyle[] {
       return [
         {
           selector: 'node',

@@ -114,11 +114,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "e271b57245fcfbc4b437578e76d49f3a11b7f444": {
-      "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",
