@@ -4,11 +4,6 @@
     "ignoreMessages": true
   },
   "errors": {
-    "db6ef290a6ff292e14fbdf97d2ffb2b8a76af01c": {
-      "file": "src/App.vue",
-      "code": "TS1117",
-      "count": 1
-    },
     "3fe6f78f45db48aaddf652b8978c0eade2b76366": {
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
