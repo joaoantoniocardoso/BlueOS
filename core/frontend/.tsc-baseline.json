@@ -332,11 +332,6 @@
     "e9959ef2e26d5c35973a2e1d4c140449e7c5f3ea": {
       "file": "src/types/shims-general.ts",
       "code": "TS2664",
-      "count": 4
-    },
-    "1625fb41c2711fa3bdf05e03a3ce30152f777b46": {
-      "file": "src/types/shims-general.ts",
-      "code": "TS2665",
       "count": 1
     },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
