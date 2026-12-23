@@ -34,11 +34,6 @@
       "code": "TS1117",
       "count": 4
     },
-    "4e3d3efc8c09d9ae2239e4313ec19614707cd4c0": {
-      "file": "src/components/kraken/KrakenManager.ts",
-      "code": "TS2551",
-      "count": 1
-    },
     "7cfa673a4b08aa6864bb2e6233245b68cf1efee6": {
       "file": "src/components/kraken/cards/InstalledExtensionCard.vue",
       "code": "TS2551",
