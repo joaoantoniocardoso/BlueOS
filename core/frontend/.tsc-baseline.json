@@ -39,11 +39,6 @@
       "code": "TS2345",
       "count": 2
     },
-    "468889133338d2ddf128fbee6d7e37167dd43b46": {
-      "file": "src/components/beacon/BeaconTrayMenu.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "ac03a78962bb863dd4c7691ef7bab0b44b4f211e": {
       "file": "src/components/bridges/BridgeCard.vue",
       "code": "TS18047",
