@@ -149,11 +149,6 @@
       "code": "TS2769",
       "count": 1
     },
-    "cfc7e0c0a501963702fca7e22f9f40bc5804fb6b": {
-      "file": "src/views/ExtensionManagerView.vue",
-      "code": "TS2322",
-      "count": 1
-    },
     "3e952b1ebb3729e18bfe73508cab6a7456b778a5": {
       "file": "src/views/ExtensionManagerView.vue",
       "code": "TS2683",

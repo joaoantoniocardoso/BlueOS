@@ -128,5 +128,5 @@ export interface ExtensionUploadResponse {
     temp_tag: string
     metadata: ExtensionUploadMetadata
     image_name: string
-    is_incompatible?: boolean
+    is_incompatible: boolean
 }
