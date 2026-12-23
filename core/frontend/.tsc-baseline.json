@@ -19,11 +19,6 @@
       "code": "TS2322",
       "count": 1
     },
-    "8dab63a29a80670a4746d3a8ac979d26245af707": {
-      "file": "src/components/autopilot/AutopilotSerialConfiguration.vue",
-      "code": "TS7053",
-      "count": 1
-    },
     "739c6f278a4e18c13a0dc4e9d8c26ca9039ed97a": {
       "file": "src/components/autopilot/EndpointCreationDialog.vue",
       "code": "TS2345",

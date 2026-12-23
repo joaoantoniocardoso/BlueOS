@@ -119,7 +119,7 @@ export default Vue.extend({
         G: 'Serial 6',
         H: 'Serial 7',
         I: 'Serial 8',
-      },
+      } as Dictionary<string>,
       ports: {} as Dictionary<string | undefined>,
       fetch_autopilot_serial_config_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
       fetch_serial_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
