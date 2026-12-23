@@ -134,11 +134,6 @@
       "code": "TS2305",
       "count": 1
     },
-    "e73ba8cda23ee226029f77c423cd1dc8ddc9bcd2": {
-      "file": "src/types/autopilot/parameter-table.ts",
-      "code": "TS2322",
-      "count": 1
-    },
     "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
       "file": "src/utils/major_tom.ts",
       "code": "TS2769",
