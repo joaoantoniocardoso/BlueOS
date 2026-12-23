@@ -130,7 +130,7 @@ export default Vue.extend({
             idealEdgeLength: 140,
             packComponents: false,
             nodeRepulsion: 25000,
-          },
+          } as FcoseLayoutOptions,
           style: this.getCytoscapeStyle(),
         }))
 

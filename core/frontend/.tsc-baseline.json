@@ -114,11 +114,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "70216596d99bcfe7bfbad09dc10f650dfea5540d": {
-      "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
-      "code": "TS2353",
-      "count": 1
-    },
     "e271b57245fcfbc4b437578e76d49f3a11b7f444": {
       "file": "src/components/zenoh-inspector/ZenohNetwork.vue",
       "code": "TS2322",
