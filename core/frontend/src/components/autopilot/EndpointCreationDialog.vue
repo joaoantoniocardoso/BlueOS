@@ -192,12 +192,12 @@ export default Vue.extend({
       return isIpAddress(input) || isFilepath(input) || isHostname(input) ? true : 'Invalid IP/Hostname or Device.'
     },
     is_useable_ip_address(input: string): (true | string) {
-      if ([EndpointType.udpin, EndpointType.tcpin].includes(this.edited_endpoint.connection_type)) {
+      if (([EndpointType.udpin, EndpointType.tcpin] as string[]).includes(this.edited_endpoint.connection_type)) {
         if (!['0.0.0.0', ...this.available_ips].includes(input)) {
           return 'This IP is not available at any of the network interfaces.'
         }
       }
-      if ([EndpointType.udpout, EndpointType.tcpout].includes(this.edited_endpoint.connection_type)) {
+      if (([EndpointType.udpout, EndpointType.tcpout] as string[]).includes(this.edited_endpoint.connection_type)) {
         if (input === '0.0.0.0') return '0.0.0.0 as a client is undefined behavior.'
       }
       return true
