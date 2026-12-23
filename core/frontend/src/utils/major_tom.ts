@@ -12,7 +12,7 @@ const KRAKEN_API_V2_URL = '/kraken/v2.0'
 export type MajorTomAction = 'skip' | 'install' | 'update'
 
 export async function fetchMajorTomInstallData(): Promise<InstalledExtensionData> {
-  const response = await axios.get(MAJOR_TOM_INSTALL_URL)
+  const response = await axios.get(MAJOR_TOM_INSTALL_URL, { timeout: 10000 })
   return response.data as InstalledExtensionData
 }
 
