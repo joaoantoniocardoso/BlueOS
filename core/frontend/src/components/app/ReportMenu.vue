@@ -128,8 +128,8 @@ export default Vue.extend({
         formTitle: 'Send us a simple report',
         submitButtonLabel: 'Send Report',
         messagePlaceholder: 'What\'s the bug? What did you expect? What feedback do you have?',
-        themeLight: theme,
-        themeDark: theme,
+        // createForm applies the themes, but its type does not list them
+        ...{ themeLight: theme, themeDark: theme },
       })
       form.appendToDom()
 

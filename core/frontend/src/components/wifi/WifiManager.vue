@@ -228,7 +228,7 @@ export default Vue.extend({
         // Move known networks to the top
         .sort((a: Network, b: Network) => Number(b.saved) - Number(a.saved))
     },
-    connectable_networks(): Network[] | undefined {
+    connectable_networks(): Network[] {
       const live = this.live_networks
       if (this.frozen_networks === undefined) {
         return live
@@ -239,10 +239,10 @@ export default Vue.extend({
       const added = live.filter((network) => !held_ssids.has(network.ssid))
       return [...held, ...added]
     },
-    filtered_networks(): Network[] | undefined {
+    filtered_networks(): Network[] {
       // eslint-disable-next-line eqeqeq
       if (this.ssid_filter == undefined || this.ssid_filter.trim() === '') {
-        return this.connectable_networks ?? undefined
+        return this.connectable_networks
       }
       const filter = this.ssid_filter
       return this.connectable_networks?.filter(

@@ -119,7 +119,13 @@ import { checkModelOverrides, vehicle_folder } from './modelHelper'
 
 const MODEL_VIEWER_SUPPORTED = canUseModelViewer()
 
-const models: Record<string, string> = import.meta.glob('/public/assets/vehicles/models/**', { eager: true })
+// The annotation files add the text that each hotspot shows
+type Annotation = HotspotConfiguration & { text?: string }
+
+const models: Record<string, { annotations?: Dictionary<Annotation> }> = import.meta.glob(
+  '/public/assets/vehicles/models/**',
+  { eager: true },
+)
 
 type SceneObject = {
   isMesh?: boolean
@@ -232,8 +238,8 @@ export default Vue.extend({
   data() {
     return {
       model_override_path: '' as string | undefined,
-      annotations: {} as Dictionary<HotspotConfiguration>,
-      override_annotations: {} as Dictionary<HotspotConfiguration>,
+      annotations: {} as Dictionary<Annotation>,
+      override_annotations: {} as Dictionary<Annotation>,
       default_alphas: {} as Dictionary<number>,
       default_base_colors: {} as Dictionary<RGBA>,
       default_emissives: {} as Dictionary<RGB>,
@@ -253,7 +259,7 @@ export default Vue.extend({
     override_models(): ModelEntry[] {
       return customization_store.models
     },
-    filtered_annotations(): (HotspotConfiguration & Indexed & Keyed)[] {
+    filtered_annotations(): (Annotation & Indexed & Keyed)[] {
       if (this.noannotations) {
         return []
       }
@@ -263,7 +269,7 @@ export default Vue.extend({
       if ('Motor1' in this.override_annotations) {
         all = this.override_annotations
       }
-      const keyed_indexed_annotations: (HotspotConfiguration & Indexed & Keyed)[] = []
+      const keyed_indexed_annotations: (Annotation & Indexed & Keyed)[] = []
       let index = 0
       for (const [key, hotspot] of Object.entries(all)) {
         keyed_indexed_annotations.push({
@@ -481,7 +487,7 @@ export default Vue.extend({
       this.forceRefreshAnnotations()
     },
 
-    async loadAnnotationsOverride(): Promise<Dictionary<HotspotConfiguration>> {
+    async loadAnnotationsOverride(): Promise<Dictionary<Annotation>> {
       if (!this.model_override_path) {
         return {}
       }

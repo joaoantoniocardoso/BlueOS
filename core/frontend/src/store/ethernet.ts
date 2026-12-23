@@ -1,9 +1,11 @@
+import { AxiosResponse } from 'axios'
 import {
   Action,
   getModule, Mutation, VuexModule,
 } from 'vuex-module-decorators'
 
 import store from '@/store'
+import { Dictionary } from '@/types/common'
 import { DHCPServerDetails, EthernetInterface } from '@/types/ethernet'
 import { ethernet_service } from '@/types/frontend_services'
 import { PrimaryInterfaces } from '@/types/primary-interfaces'
@@ -138,7 +140,7 @@ class EthernetStore extends VuexModule {
   }
 
   @Action
-  async getDHCPServerDetails(interface_name: string): Promise<DHCPServerDetails> {
+  async getDHCPServerDetails(interface_name: string): Promise<AxiosResponse<Dictionary<DHCPServerDetails>>> {
     return await back_axios({
       method: 'get',
       url: `${this.API_URL}/dhcp/details/${interface_name}`,

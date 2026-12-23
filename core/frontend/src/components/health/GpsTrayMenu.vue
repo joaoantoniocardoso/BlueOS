@@ -92,12 +92,9 @@ import Vue, { markRaw } from 'vue'
 
 import mavlink2rest from '@/libs/MAVLink2Rest'
 import Listener from '@/libs/MAVLink2Rest/Listener'
+import { Type } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest'
 import { GpsFixType } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
-import {
-  GlobalPositionInt,
-  Gps2Raw,
-  GpsRawInt,
-} from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-message'
+import { Message } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-message'
 import { OneMoreTime } from '@/one-more-time'
 import autopilot_data from '@/store/autopilot'
 import type { EkfStatus } from '@/utils/gps_position'
@@ -135,6 +132,11 @@ function fixes_seen_within(now: Date, max_age_ms: number): GpsFix[] {
   return Object.values(shared.fixes).filter((fix) => now.getTime() - fix.last_seen.getTime() <= max_age_ms)
 }
 
+// The generated types give fix_type as a plain enum, but mavlink2rest sends it as { type }
+type GpsMessage<T> = Omit<T, 'fix_type'> & { fix_type: Type<GpsFixType> }
+// GPS2_RAW sends the accuracy fields, but these generated types do not list them
+type Gps2Message = GpsMessage<Message.Gps2Raw> & { h_acc?: number, v_acc?: number }
+
 export default Vue.extend({
   name: 'GpsTrayMenu',
   props: {
@@ -153,10 +155,10 @@ export default Vue.extend({
       last_message_date: undefined as undefined | Date,
       last_position_date: undefined as undefined | Date,
       gps_detected: false,
-      global_position_int: undefined as undefined | GlobalPositionInt,
+      global_position_int: undefined as undefined | Message.GlobalPositionInt,
       ekf_status_report: undefined as undefined | EkfStatus,
       ekf_status_date: undefined as undefined | Date,
-      gps_raw_int: undefined as undefined | GpsRawInt,
+      gps_raw_int: undefined as undefined | GpsMessage<Message.GpsRawInt> | Gps2Message,
       listeners: [] as Listener[],
     }
   },
@@ -375,7 +377,7 @@ export default Vue.extend({
 
         this.last_message_date = new Date()
         this.last_position_date = this.last_message_date
-        this.global_position_int = message?.message as GlobalPositionInt
+        this.global_position_int = message?.message as Message.GlobalPositionInt
       }).setFrequency(0)),
     )
 
@@ -398,7 +400,7 @@ export default Vue.extend({
         }
 
         this.last_message_date = new Date()
-        this.gps_raw_int = message?.message as GpsRawInt | Gps2Raw
+        this.gps_raw_int = message?.message as GpsMessage<Message.GpsRawInt> | Gps2Message
         this.gps_detected = this.gps_raw_int?.fix_type?.type !== GpsFixType.GPS_FIX_TYPE_NO_GPS
         update_shared_fix(this.instance, this.has_fix, this.last_message_date, this.time_limit_message)
       }).setFrequency(0)),

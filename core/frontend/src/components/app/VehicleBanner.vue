@@ -85,7 +85,7 @@ export default Vue.extend({
     return {
       vehicle_name_input: '',
       bag_vehicle_image: undefined as string | undefined,
-      logo_image: null as string | null,
+      logo_image: null as string | null | undefined,
       mdns_hostname_input: '',
       dialog: false,
     }

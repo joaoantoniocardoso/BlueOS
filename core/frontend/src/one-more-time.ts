@@ -90,7 +90,7 @@ export class OneMoreTime {
       const id = setInterval(() => {
         // Check if object does not exist anymore or if it was destroyed by vue
         // eslint-disable-next-line
-        if (!ref.deref() || ref.deref()._isDestroyed) {
+        if (!ref.deref() || ref.deref()?._isDestroyed) {
           this.isDisposed = true
           this.killTask()
           clearInterval(id)

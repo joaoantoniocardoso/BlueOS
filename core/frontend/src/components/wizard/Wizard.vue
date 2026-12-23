@@ -424,7 +424,7 @@ export default Vue.extend({
     current_page(): unknown {
       return this.configuration_pages[this.configuration_page_index].page
     },
-    current_page_bind(): unknown {
+    current_page_bind(): object {
       return this.configuration_pages[this.configuration_page_index].binds
     },
   },
@@ -764,8 +764,8 @@ export default Vue.extend({
       const response = await fetchWithVehicleFallback(`${REPOSITORY_ROOT}/scripts/ardupilot/${script}`)
       return response.text()
     },
-    validateParams(): boolean {
-      return this.$refs.param_loader?.validateParams()
+    validateParams(): boolean | undefined {
+      return (this.$refs.param_loader as InstanceType<typeof DefaultParamLoader> | undefined)?.validateParams()
     },
     async isBoardDetected(): Promise<boolean> {
       try {
