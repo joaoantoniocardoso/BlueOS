@@ -41,6 +41,12 @@ const CASES: ActionCase[] = [
     name: 'enabled with an old tag', internet: true, extensions: major_tom('1.0.0', true), expected: 'update',
   },
   {
+    name: 'enabled with an old tag after a disabled one',
+    internet: true,
+    extensions: [...major_tom('0.9.0', false), ...major_tom('1.0.0', true)],
+    expected: 'update',
+  },
+  {
     name: 'same tag', internet: true, extensions: major_tom('2.0.0', true), expected: 'skip',
   },
 ]
