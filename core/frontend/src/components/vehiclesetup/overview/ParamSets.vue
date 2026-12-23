@@ -159,7 +159,7 @@ export default Vue.extend({
     version(): SemVer | null {
       return autopilot.firmware_info?.version ?? null
     },
-    filtered_param_sets(): Dictionary<Dictionary<number>> {
+    filtered_param_sets(): Record<string, Dictionary<number>> {
       return paramSetsForFirmware(this.all_param_sets, this.vehicle, this.version, autopilot.current_board)
     },
     has_param_sets(): boolean {
