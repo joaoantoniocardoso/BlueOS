@@ -47,7 +47,7 @@ export default Vue.extend({
       checking: true,
       re_checking: false,
       is_online: false,
-      timeout: 0,
+      timeout: 0 as number | ReturnType<typeof setTimeout>,
     }
   },
   computed: {
