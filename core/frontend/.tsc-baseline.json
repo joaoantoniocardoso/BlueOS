@@ -14,11 +14,6 @@
       "code": "TS2339",
       "count": 1
     },
-    "82a58b1850ff14e44ea66bf309c229f9bdf399de": {
-      "file": "src/components/health/GpsTrayMenu.vue",
-      "code": "TS2305",
-      "count": 3
-    },
     "3fe6f78f45db48aaddf652b8978c0eade2b76366": {
       "file": "src/components/kraken/BackAlleyTab.vue",
       "code": "TS1117",
