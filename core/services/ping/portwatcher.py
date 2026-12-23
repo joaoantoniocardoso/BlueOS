@@ -23,7 +23,7 @@ class PortWatcher:
         found_callback: Callable[[Any], Coroutine[Any, SysFS, Optional[PingDeviceDescriptor]]],
     ) -> None:
         logger.info("PortWatcher Started")
-        self.known_ports: Set[str] = set()
+        self.known_ports: Set[SysFS] = set()
         self.known_ips: Set[str] = set()
         self.ignored_paths: Set[str] = set()
         self.ignored_ports: Set[str] = set()
