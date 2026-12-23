@@ -192,7 +192,7 @@ export default Vue.extend({
       try {
         this.all_param_sets = await fetchParamSets()
       } catch (error) {
-        notifier.pushError('PARAM_SETS_FETCH_FAIL', error)
+        notifier.pushBackError('PARAM_SETS_FETCH_FAIL', error)
       } finally {
         this.is_loading = false
       }

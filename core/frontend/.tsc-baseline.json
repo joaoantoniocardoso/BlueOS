@@ -54,11 +54,6 @@
       "code": "TS18048",
       "count": 2
     },
-    "67ef4eb306f846b7b7f01008bd7ba0fe546808f1": {
-      "file": "src/components/system-information/Network.vue",
-      "code": "TS2551",
-      "count": 1
-    },
     "b8bbf2fd498fd71299422ba8e3d70c4b1d8b6e39": {
       "file": "src/components/system-information/Processes.vue",
       "code": "TS1117",
@@ -69,15 +64,10 @@
       "code": "TS7015",
       "count": 1
     },
-    "84a7a7311c3ccfc3fe2d48e5747dd3f52c5c4a71": {
-      "file": "src/components/vehiclesetup/configuration/lights.vue",
-      "code": "TS18048",
-      "count": 1
-    },
     "81f167f85dfaf5ff4be83d6de80e014eb1325624": {
       "file": "src/components/vehiclesetup/overview/ParamSets.vue",
       "code": "TS2345",
-      "count": 2
+      "count": 1
     },
     "68f1bd04cc5cd843beb38dde15dbffb3f194fa85": {
       "file": "src/components/vehiclesetup/overview/ParamSets.vue",
@@ -88,16 +78,6 @@
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
       "code": "TS2339",
       "count": 2
-    },
-    "9f935c55079babf31075240b482cdb4438b01f75": {
-      "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
-      "code": "TS2554",
-      "count": 1
-    },
-    "809f0fb51056514a7c18e29dfdc1f9684ff9c399": {
-      "file": "src/components/wifi/WifiManager.vue",
-      "code": "TS18047",
-      "count": 1
     },
     "4e4deb327cdf8655250d04b8a7d46b473315ae03": {
       "file": "src/components/wifi/WifiManager.vue",

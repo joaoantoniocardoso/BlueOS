@@ -31,8 +31,10 @@
       <v-card-text>
         {{ t`Number of button presses to step from 0% to 100% brightness:` }}
         <br>
-        <!-- eslint-disable-next-line max-len -->
-        {{ t`${light_steps?.value} steps result in a ${(100 / light_steps?.value).toFixed(1)}% increase per button press.` }}
+        <template v-if="light_steps">
+          <!-- eslint-disable-next-line max-len -->
+          {{ t`${light_steps?.value} steps result in a ${(100 / light_steps?.value).toFixed(1)}% increase per button press.` }}
+        </template>
         <v-text-field
           ref="steps_input"
           v-model="steps_new_value"

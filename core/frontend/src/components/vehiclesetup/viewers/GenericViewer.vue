@@ -115,7 +115,7 @@ import { ModelEntry } from '@/types/customization'
 import { PingType } from '@/types/ping'
 import { canUseModelViewer, ensureModelViewer } from '@/utils/model_viewer_support'
 
-import { checkModelOverrides, frame_name, vehicle_folder } from './modelHelper'
+import { checkModelOverrides, vehicle_folder } from './modelHelper'
 
 const MODEL_VIEWER_SUPPORTED = canUseModelViewer()
 
@@ -257,9 +257,6 @@ export default Vue.extend({
       if (this.noannotations) {
         return []
       }
-      if (frame_name === undefined) {
-        return []
-      }
       // pick correct set
       let all = this.annotations
       // we meed to "probe" for Motor1 as the objects are always valid
@@ -377,9 +374,10 @@ export default Vue.extend({
       }
     }, 5000)
 
+    // checkModelOverrides can wait forever on a boat or a BlueROV1 frame
+    this.reloadAnnotations()
     this.model_override_path = await checkModelOverrides()
     this.override_annotations = await this.loadAnnotationsOverride()
-    this.reloadAnnotations()
   },
   methods: {
     async refresh_model_override(): Promise<void> {
@@ -461,7 +459,7 @@ export default Vue.extend({
       saveAs(file)
     },
     async reloadAnnotations() {
-      const path = `/public/assets/vehicles/models/${vehicle_folder()}/${frame_name()}.json`
+      const path = `/public/assets/vehicles/models/${vehicle_folder()}/${autopilot_data.frame_name}.json`
       const json = await models[path]
       if (json) {
         this.annotations = json.annotations ?? {}
