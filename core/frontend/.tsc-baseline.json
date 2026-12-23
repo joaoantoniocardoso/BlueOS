@@ -9,30 +9,10 @@
       "code": "TS1117",
       "count": 1
     },
-    "4a269a76cf9903b6c378c5ef7344f0b04d47e719": {
-      "file": "src/App.vue",
-      "code": "TS2339",
-      "count": 9
-    },
-    "5eea9b288e40277eb764f21fb025cb05ecda2bfb": {
-      "file": "src/App.vue",
-      "code": "TS2591",
-      "count": 1
-    },
     "8f0d07bfbad959361bf9258122b51545babc5599": {
       "file": "src/components/app/ReportMenu.vue",
       "code": "TS2353",
       "count": 1
-    },
-    "d7bd2afff8572479a710dc743b393f46d31403df": {
-      "file": "src/components/app/SettingsMenu.vue",
-      "code": "TS2339",
-      "count": 1
-    },
-    "74934772b6618cf4e491b0b9334569b0a09b5478": {
-      "file": "src/components/app/VehicleBanner.vue",
-      "code": "TS2591",
-      "count": 2
     },
     "fd190738ec79d96a6bb2a514783a2371adec7c45": {
       "file": "src/components/app/VehicleBanner.vue",
@@ -54,10 +34,20 @@
       "code": "TS2345",
       "count": 2
     },
+    "4dfdee2009e282b91c2bf9f223d6ef56544686ed": {
+      "file": "src/components/autopilot/EndpointManager.vue",
+      "code": "TS2322",
+      "count": 1
+    },
     "97ee2ef021e9597e2f893428de5514cc2229d99b": {
       "file": "src/components/autopilot/MasterEndpointManager.vue",
       "code": "TS2345",
       "count": 2
+    },
+    "468889133338d2ddf128fbee6d7e37167dd43b46": {
+      "file": "src/components/beacon/BeaconTrayMenu.vue",
+      "code": "TS2322",
+      "count": 1
     },
     "ac03a78962bb863dd4c7691ef7bab0b44b4f211e": {
       "file": "src/components/bridges/BridgeCard.vue",
@@ -79,9 +69,9 @@
       "code": "TS2551",
       "count": 1
     },
-    "5cf2ef33812941eec1afa852e6971a636d73ed7b": {
-      "file": "src/components/common/SpinningLogo.vue",
-      "code": "TS2591",
+    "b3a626eb4ebd4483fa2931e8813c55caf6e2632e": {
+      "file": "src/components/common/DevicePathHelper.vue",
+      "code": "TS2322",
       "count": 1
     },
     "6d67759b13893ec29f9c526b55c9b1b32049d57e": {
@@ -93,11 +83,6 @@
       "file": "src/components/health/GpsTrayMenu.vue",
       "code": "TS2305",
       "count": 3
-    },
-    "18298f6565d93f908b28e7fadc1bac14b416703d": {
-      "file": "src/components/health/HealthTrayMenu.vue",
-      "code": "TS2339",
-      "count": 1
     },
     "45240559e0110b07757ade14ead770d02656f63b": {
       "file": "src/components/health/HealthTrayMenu.vue",
@@ -144,15 +129,15 @@
       "code": "TS7016",
       "count": 1
     },
-    "f256b203e761e3bb99f85c5e19fbce175836cdd8": {
-      "file": "src/components/kraken/cards/StoreExtensionCard.vue",
-      "code": "TS2339",
-      "count": 1
-    },
     "8d964521d257dac25739867ddba9029a9c1e9830": {
       "file": "src/components/kraken/modals/ExtensionSettingsModal.vue",
       "code": "TS18046",
       "count": 2
+    },
+    "4be6096ee3c04d8dade2fd23b899c164f4e9a7c1": {
+      "file": "src/components/notifications/NotificationManager.vue",
+      "code": "TS2345",
+      "count": 1
     },
     "9318e3915f8cb7c6d82de4b5bfe8fa378d8a7309": {
       "file": "src/components/parameter-editor/InlineParameterEditor.vue",
@@ -167,6 +152,11 @@
     "229ea2698a6dcce70da72fda4dee235c0e8bdf1a": {
       "file": "src/components/parameter-editor/ParameterLoader.vue",
       "code": "TS2614",
+      "count": 1
+    },
+    "3a482c72c121067abdef548f02f1e37b1eb0fbf2": {
+      "file": "src/components/parameter-editor/ParameterLoader.vue",
+      "code": "TS2322",
       "count": 1
     },
     "97a5852c6afb1d6d30208663c17c2401902865c6": {
@@ -189,6 +179,11 @@
       "code": "TS18048",
       "count": 2
     },
+    "3423d1a8b20954823edaa87a6bbd17a292208e00": {
+      "file": "src/components/system-information/AboutThisSystem.vue",
+      "code": "TS2322",
+      "count": 2
+    },
     "67ef4eb306f846b7b7f01008bd7ba0fe546808f1": {
       "file": "src/components/system-information/Network.vue",
       "code": "TS2551",
@@ -199,10 +194,15 @@
       "code": "TS1117",
       "count": 1
     },
-    "a5df6e3c47b75860cff33a94cf343a0cdb99adb7": {
-      "file": "src/components/vehiclesetup/Configure.vue",
-      "code": "TS2339",
+    "73f5af6eb72632d30b82de6e4e2d8619cf619fac": {
+      "file": "src/components/system-information/Processes.vue",
+      "code": "TS2322",
       "count": 1
+    },
+    "2b3f4d6b01caf4b4ff3cbbbeef9e1333bd7668df": {
+      "file": "src/components/vehiclesetup/MotorDetection.vue",
+      "code": "TS2322",
+      "count": 2
     },
     "cf83d83553b9f59c75108c15b4101bed409fa68b": {
       "file": "src/components/vehiclesetup/OrientationPicker.vue",
@@ -214,29 +214,29 @@
       "code": "TS2307",
       "count": 3
     },
+    "3c26cf9f970f81810c9e931ac6fcdda825a39b78": {
+      "file": "src/components/vehiclesetup/PwmSetup.vue",
+      "code": "TS2322",
+      "count": 3
+    },
     "2b6bbe2cd7a8571ab75d0c450bc73faa9e161d4a": {
       "file": "src/components/vehiclesetup/calibration.ts",
       "code": "TS2339",
       "count": 58
     },
-    "ea44530963871dce1b2da7806984fab46375cb8a": {
-      "file": "src/components/vehiclesetup/configuration/compass/CompassCalibrationProgressGrid.vue",
-      "code": "TS7016",
+    "8967a22ce9666c25964678f624f43613149f35dc": {
+      "file": "src/components/vehiclesetup/configuration/accelerometer/QuickAccelerometerCalibration.vue",
+      "code": "TS2322",
       "count": 1
     },
-    "73fa202c3d47dbe1f8547bb260b1dbf8cda83ce2": {
-      "file": "src/components/vehiclesetup/configuration/compass/CompassCalibrationProgressGrid.vue",
-      "code": "TS2307",
+    "6f69745ad044c22ba5b29fe38aadf55ddea3cc15": {
+      "file": "src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue",
+      "code": "TS7015",
       "count": 1
     },
     "84a7a7311c3ccfc3fe2d48e5747dd3f52c5c4a71": {
       "file": "src/components/vehiclesetup/configuration/lights.vue",
       "code": "TS18048",
-      "count": 1
-    },
-    "4465d6d535c76eeedc394ec85ab732adf99e1890": {
-      "file": "src/components/vehiclesetup/overview/BaroCalib.vue",
-      "code": "TS2362",
       "count": 1
     },
     "81f167f85dfaf5ff4be83d6de80e014eb1325624": {
@@ -249,15 +249,15 @@
       "code": "TS2339",
       "count": 1
     },
-    "03e406361f87eb770ae4c36d40fb6b5d3fdee1b7": {
-      "file": "src/components/vehiclesetup/overview/PingInfo.vue",
-      "code": "TS2591",
-      "count": 2
-    },
     "9ac3c957a6cf60e7b2fa88993ed7610327f7c840": {
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
       "code": "TS2339",
       "count": 2
+    },
+    "4501ac5bbaf606fe90922ba4831ee23ca55e5545": {
+      "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
+      "code": "TS7016",
+      "count": 1
     },
     "9f935c55079babf31075240b482cdb4438b01f75": {
       "file": "src/components/vehiclesetup/viewers/GenericViewer.vue",
@@ -272,12 +272,22 @@
     "108b7670fce576042027b6a213fc6aea983ad130": {
       "file": "src/components/version-chooser/VersionCard.vue",
       "code": "TS2339",
-      "count": 26
+      "count": 33
     },
     "77d0fb94d3be18a25d414586e09aff878837c55d": {
       "file": "src/components/version-chooser/VersionChooser.vue",
       "code": "TS2345",
       "count": 1
+    },
+    "2e9506d63a2c6df25394eeb6dc3fd5a6051bc0a5": {
+      "file": "src/components/version-chooser/VersionChooser.vue",
+      "code": "TS18046",
+      "count": 2
+    },
+    "05601f523ab97b242e14e58100af02db0c1d84ea": {
+      "file": "src/components/version-chooser/VersionChooser.vue",
+      "code": "TS2322",
+      "count": 4
     },
     "65c436c9f93aa607e6c0f99bcee8aa9cf53ccd58": {
       "file": "src/components/version-chooser/VersionChooser.vue",
@@ -298,6 +308,11 @@
       "file": "src/components/wizard/DefaultParamLoader.vue",
       "code": "TS2614",
       "count": 1
+    },
+    "49df320e48032920b4f5c9788ac7f9a0557d5a51": {
+      "file": "src/components/wizard/RequireInternet.vue",
+      "code": "TS2322",
+      "count": 2
     },
     "b5c1d40a829fa4279253ab1e602475a0d8c369f1": {
       "file": "src/components/wizard/Wizard.vue",
@@ -324,6 +339,11 @@
       "code": "TS2551",
       "count": 3
     },
+    "770f0eeb81903adf425611ba69a2f892613f3d98": {
+      "file": "src/i18n/index.ts",
+      "code": "TS7016",
+      "count": 6
+    },
     "4eb79b3bef92719f4466c565baacc087dfae4cba": {
       "file": "src/main.ts",
       "code": "TS7016",
@@ -337,11 +357,6 @@
     "0a50d801dfb5792dece694409755c2139af102e0": {
       "file": "src/one-more-time.ts",
       "code": "TS2532",
-      "count": 1
-    },
-    "059d18bd29ecd27852f47662e38c97243f9f8ee1": {
-      "file": "src/one-more-time.ts",
-      "code": "TS2339",
       "count": 1
     },
     "4d9654c951606a31f6a20eedc66264b8dc90793b": {
@@ -384,13 +399,18 @@
       "code": "TS2665",
       "count": 1
     },
-    "19896ac0b9d9bac5e3e4afcf52a930d4fdc40929": {
-      "file": "src/views/Autopilot.vue",
-      "code": "TS2339",
-      "count": 5
+    "44a0b91ee1cb4f2471411c192a8c8d33d88f2193": {
+      "file": "src/utils/major_tom.ts",
+      "code": "TS2769",
+      "count": 1
     },
     "ab7f7df09752d23b7f6f8a8301d862d1439adf29": {
       "file": "src/views/Autopilot.vue",
+      "code": "TS2322",
+      "count": 1
+    },
+    "cfc7e0c0a501963702fca7e22f9f40bc5804fb6b": {
+      "file": "src/views/ExtensionManagerView.vue",
       "code": "TS2322",
       "count": 1
     },
@@ -398,26 +418,6 @@
       "file": "src/views/ExtensionManagerView.vue",
       "code": "TS2683",
       "count": 1
-    },
-    "3d64d746c122142e6f49e007498be158d013dd0a": {
-      "file": "src/views/ExtensionView.vue",
-      "code": "TS2339",
-      "count": 4
-    },
-    "62ee13a1573080512dadcd1c12d893a7ff1d63fb": {
-      "file": "src/views/FileBrowserView.vue",
-      "code": "TS2339",
-      "count": 1
-    },
-    "81f6f0450e66a66189ad7ce67611c435e0e710fb": {
-      "file": "src/views/SettingsView.vue",
-      "code": "TS2339",
-      "count": 1
-    },
-    "cb4dc2ffedad9de594a9c28cc2e88e0f8d32b59d": {
-      "file": "src/views/VehicleSetupView.vue",
-      "code": "TS2339",
-      "count": 2
     }
   }
 }
