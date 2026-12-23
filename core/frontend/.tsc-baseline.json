@@ -19,11 +19,6 @@
       "code": "TS1117",
       "count": 1
     },
-    "60d26b2a8d2e57ce84cfb2d1d35b41294f6fb551": {
-      "file": "src/components/speedtest/NetworkSpeedTest.vue",
-      "code": "TS18048",
-      "count": 2
-    },
     "b8bbf2fd498fd71299422ba8e3d70c4b1d8b6e39": {
       "file": "src/components/system-information/Processes.vue",
       "code": "TS1117",
