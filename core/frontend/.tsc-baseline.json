@@ -19,11 +19,6 @@
       "code": "TS2322",
       "count": 1
     },
-    "97ee2ef021e9597e2f893428de5514cc2229d99b": {
-      "file": "src/components/autopilot/MasterEndpointManager.vue",
-      "code": "TS2345",
-      "count": 2
-    },
     "6068ea46f8604d0ab0a327fe94f273bb17bf3c2e": {
       "file": "src/components/cloud/CloudTrayMenu.vue",
       "code": "TS2551",
