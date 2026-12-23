@@ -69,6 +69,7 @@ interface NetworkNode {
   id: string
   whatami: string
   name?: string
+  label?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   metadata?: any
 }
