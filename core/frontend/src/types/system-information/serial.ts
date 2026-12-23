@@ -1,5 +1,3 @@
-import { JSONValue } from '@/types/common'
-
 export interface UsbPortInfo {
     /// Vendor ID
     vid: number,
@@ -23,7 +21,7 @@ export interface SerialPortInfo {
     // Time since the device was created,
     by_path_created_ms_ago: number | null
     // Udev information from the device
-    udev_properties: JSONValue | null,
+    udev_properties: Record<string, string> | null,
     // Is the port in use? by whom?
     current_user: string | null,
 }

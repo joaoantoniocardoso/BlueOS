@@ -94,7 +94,7 @@ import { OneMoreTime } from '@/one-more-time'
 import autopilot from '@/store/autopilot_manager'
 import system_information from '@/store/system-information'
 import { SerialEndpoint } from '@/types/autopilot'
-import { Dictionary, JSONValue } from '@/types/common'
+import { Dictionary } from '@/types/common'
 import back_axios from '@/utils/api'
 import { isIpAddress } from '@/utils/pattern_validators'
 
@@ -166,7 +166,7 @@ export default Vue.extend({
       const names = [device, driver, serial].filter((name) => name !== undefined)
       return names.join(' - ')
     },
-    deviceInfo(path: string): JSONValue {
+    deviceInfo(path: string): Record<string, string> {
       return system_information.serial?.ports?.find((port) => port.by_path === path)?.udev_properties ?? {}
     },
     update_ports(new_ports: SerialEndpoint[]) {

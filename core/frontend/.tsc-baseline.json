@@ -24,11 +24,6 @@
       "code": "TS7053",
       "count": 1
     },
-    "4a31ed8bf20cfbd1a7d2064e699182c368d2da0b": {
-      "file": "src/components/autopilot/AutopilotSerialConfiguration.vue",
-      "code": "TS2339",
-      "count": 11
-    },
     "739c6f278a4e18c13a0dc4e9d8c26ca9039ed97a": {
       "file": "src/components/autopilot/EndpointCreationDialog.vue",
       "code": "TS2345",
@@ -37,11 +32,6 @@
     "97ee2ef021e9597e2f893428de5514cc2229d99b": {
       "file": "src/components/autopilot/MasterEndpointManager.vue",
       "code": "TS2345",
-      "count": 2
-    },
-    "03a3f7c35b8283fd31f0e0494ae79d4ffb7cd6fb": {
-      "file": "src/components/bridges/BridgeCard.vue",
-      "code": "TS7053",
       "count": 2
     },
     "b652eff663ecb27f810c4512b24d029ea09c704c": {

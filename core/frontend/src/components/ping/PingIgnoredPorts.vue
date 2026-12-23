@@ -87,7 +87,7 @@ export default Vue.extend({
   computed: {
     ports(): IgnoredPort[] {
       const connected = (system_information.serial?.ports ?? []).map((port) => {
-        const udev = port.udev_properties as Record<string, string> | null
+        const udev = port.udev_properties
         const by_id = udev?.DEVLINKS?.split(' ').find((link) => link.startsWith('/dev/serial/by-id/'))
         const names = [by_id, port.by_path, port.name].filter((name): name is string => Boolean(name))
         return { path: this.saved.find((entry) => names.includes(entry)) ?? names[0], device: port.name }
